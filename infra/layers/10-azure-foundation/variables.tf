@@ -116,6 +116,12 @@ variable "storage" {
     soft_delete_days      = optional(number, 14)
   })
   default = {}
+
+  validation {
+    # Layer 30 builds external locations on these two containers.
+    condition     = contains(var.storage.lake_containers, "landing") && contains(var.storage.uc_containers, "managed")
+    error_message = "storage.lake_containers must include \"landing\" and storage.uc_containers must include \"managed\" (used by layer 30)."
+  }
 }
 
 variable "key_vault" {
@@ -136,6 +142,12 @@ variable "azure_databricks_enterprise_app_object_id" {
     condition     = can(regex("^[0-9a-fA-F-]{36}$", var.azure_databricks_enterprise_app_object_id))
     error_message = "azure_databricks_enterprise_app_object_id must be a GUID."
   }
+}
+
+variable "terraform_principal_object_id" {
+  description = "Object ID of this environment's Terraform service principal (layer 00 creates it). Gets the Key Vault access policy for connection secrets. null = whoever runs Terraform (only for the very first run)."
+  type        = string
+  default     = null
 }
 
 variable "log_analytics" {

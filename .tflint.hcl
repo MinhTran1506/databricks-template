@@ -11,7 +11,7 @@ plugin "terraform" {
 # Azure-specific checks (invalid SKUs, VM sizes, locations, deprecated arguments).
 plugin "azurerm" {
   enabled = true
-  version = "0.30.0" # <<CHECK>> bump with Renovate/Dependabot when a newer ruleset supports azurerm 5.x
+  version = "0.33.0" # bump with Renovate/Dependabot
   source  = "github.com/terraform-linters/tflint-ruleset-azurerm"
 }
 

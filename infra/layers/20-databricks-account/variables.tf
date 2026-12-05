@@ -7,8 +7,9 @@ variable "subscription_id" {
   type        = string
 }
 
+# tflint-ignore: terraform_unused_declarations
 variable "prefix" {
-  description = "Naming prefix. <<FILL_ME>>"
+  description = "Naming prefix (names come from layer 10 outputs; declared for the shared common.tfvars)."
   type        = string
 }
 

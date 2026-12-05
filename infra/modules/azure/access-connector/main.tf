@@ -24,7 +24,7 @@ locals {
     "${pair[0]}|${pair[1]}" => { scope = var.storage_account_ids[pair[0]], role = pair[1] }
   }
 
-  eventgrid_scopes = var.file_events.enabled && var.file_events.automatic_setup ? toset(var.file_events.storage_resource_group_ids) : toset([])
+  eventgrid_scopes = { for k, id in var.file_events.storage_resource_group_ids : k => id if var.file_events.enabled && var.file_events.automatic_setup }
 }
 
 resource "azurerm_databricks_access_connector" "this" {

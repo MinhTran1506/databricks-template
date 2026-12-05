@@ -102,9 +102,15 @@ variable "enhanced_security_compliance" {
 }
 
 variable "log_analytics_workspace_id" {
-  description = "Log Analytics workspace for Databricks diagnostic logs (all categories). null = none."
+  description = "Log Analytics workspace for Databricks diagnostic logs (all categories). Used when diagnostics_enabled = true."
   type        = string
   default     = null
+}
+
+variable "diagnostics_enabled" {
+  description = "Send diagnostic logs to log_analytics_workspace_id. A separate switch because the workspace ID is often unknown until apply, and count must be known at plan time."
+  type        = bool
+  default     = true
 }
 
 variable "tags" {

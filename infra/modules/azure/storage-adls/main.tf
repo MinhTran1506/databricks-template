@@ -16,6 +16,10 @@ locals {
 }
 
 resource "azurerm_storage_account" "this" {
+  #checkov:skip=CKV_AZURE_59:public_network_access is a variable defaulting to "Disabled"; Checkov cannot resolve it
+  #checkov:skip=CKV2_AZURE_33:dfs and blob private endpoints are created by module.private_endpoint in this module
+  #checkov:skip=CKV_AZURE_33:classic Storage Analytics queue logging is legacy; Azure Monitor diagnostic settings are used instead
+  #checkov:skip=CKV2_AZURE_1:platform-managed keys + infrastructure encryption by default; customer-managed keys are a company decision (docs/reference/security-exceptions.md)
   name                              = var.name
   location                          = var.location
   resource_group_name               = var.resource_group_name
@@ -59,9 +63,16 @@ resource "azurerm_storage_account" "this" {
       }
     }
   }
+
+  # Holds data or configuration that cannot be recreated. To delete an environment on purpose,
+  # see "Tearing down an environment" in infra/README.md.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "azurerm_storage_container" "this" {
+  #checkov:skip=CKV2_AZURE_21:blob read/write/delete logs go to Log Analytics via the blob-service diagnostic setting in this module
   for_each = toset(var.containers)
 
   name                  = each.value
@@ -85,12 +96,12 @@ module "private_endpoint" {
 
 # Storage diagnostics live on the blob service sub-resource, not on the account.
 data "azurerm_monitor_diagnostic_categories" "blob" {
-  count       = var.log_analytics_workspace_id == null ? 0 : 1
+  count       = var.diagnostics_enabled ? 1 : 0
   resource_id = "${azurerm_storage_account.this.id}/blobServices/default"
 }
 
 resource "azurerm_monitor_diagnostic_setting" "blob" {
-  count = var.log_analytics_workspace_id == null ? 0 : 1
+  count = var.diagnostics_enabled ? 1 : 0
 
   name                       = "diag-to-log-analytics"
   target_resource_id         = "${azurerm_storage_account.this.id}/blobServices/default"

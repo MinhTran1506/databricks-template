@@ -7,6 +7,8 @@
 # fighting this module.
 
 resource "azurerm_key_vault" "this" {
+  #checkov:skip=CKV_AZURE_189:Key Vault-backed secret scopes are read by the Databricks control plane as a trusted service: public access stays on with firewall Deny + AzureServices bypass
+  #checkov:skip=CKV2_AZURE_32:the private endpoint is created by azurerm_private_endpoint in this module when var.private_endpoint is set (layer 10 always sets it)
   name                          = var.name
   location                      = var.location
   resource_group_name           = var.resource_group_name
@@ -22,6 +24,12 @@ resource "azurerm_key_vault" "this" {
     default_action = "Deny"
     bypass         = "AzureServices" # Azure Databricks is a trusted service for KV-backed scopes
     ip_rules       = var.allowed_ip_ranges
+  }
+
+  # Holds data or configuration that cannot be recreated. To delete an environment on purpose,
+  # see "Tearing down an environment" in infra/README.md.
+  lifecycle {
+    prevent_destroy = true
   }
 }
 
@@ -51,7 +59,7 @@ module "private_endpoint" {
 }
 
 resource "azurerm_monitor_diagnostic_setting" "this" {
-  count = var.log_analytics_workspace_id == null ? 0 : 1
+  count = var.diagnostics_enabled ? 1 : 0
 
   name                       = "diag-to-log-analytics"
   target_resource_id         = azurerm_key_vault.this.id

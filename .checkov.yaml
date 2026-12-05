@@ -7,4 +7,7 @@ directory:
 download-external-modules: false
 quiet: true
 compact: true
+# Skips are inline (#checkov:skip=<id>:<reason>) next to the resource they concern.
 skip-check: []
+# Offline: no calls to the Prisma Cloud API (guidelines download).
+skip-download: true

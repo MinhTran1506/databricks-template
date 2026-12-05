@@ -1,0 +1,119 @@
+# Plan-level test of the layer 30 composition with mocked providers and remote states.
+# Run: terraform -chdir=infra/layers/30-databricks-workspace init -backend=false
+#      terraform -chdir=infra/layers/30-databricks-workspace test
+
+mock_provider "databricks" {}
+mock_provider "azurerm" {}
+
+override_data {
+  target = data.terraform_remote_state.foundation
+  values = {
+    outputs = {
+      resource_group_name = "rg-dp-dev-weu-001"
+      subscription_id     = "00000000-0000-0000-0000-000000000000"
+      access_connector    = { id = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.Databricks/accessConnectors/dbac", principal_id = "p" }
+      key_vault           = { id = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/kv", name = "kv", vault_uri = "https://kv.vault.azure.net/" }
+      storage_accounts = {
+        lake = { id = "lake", name = "stdpdevweu001lake", container_urls = { landing = "abfss://landing@stdpdevweu001lake.dfs.core.windows.net/" } }
+        uc   = { id = "uc", name = "stdpdevweu001uc", container_urls = { managed = "abfss://managed@stdpdevweu001uc.dfs.core.windows.net/" } }
+      }
+    }
+  }
+}
+
+override_data {
+  target = data.terraform_remote_state.account
+  values = {
+    outputs = {
+      workspace_id          = 1234567890123456
+      workspace_url         = "https://adb-1234567890123456.7.azuredatabricks.net"
+      workspace_resource_id = "/subscriptions/0/resourceGroups/rg/providers/Microsoft.Databricks/workspaces/dbw"
+      service_principal_application_ids = {
+        terraform = "11111111-1111-1111-1111-111111111111"
+        deploy    = "22222222-2222-2222-2222-222222222222"
+        run       = "33333333-3333-3333-3333-333333333333"
+      }
+    }
+  }
+}
+
+variables {
+  subscription_id       = "00000000-0000-0000-0000-000000000000"
+  prefix                = "dp"
+  environment           = "dev"
+  location              = "westeurope"
+  location_short        = "weu"
+  tags                  = { cost_center = "CC-0000", owner = "data-platform" }
+  state_backend         = { resource_group_name = "rg", storage_account_name = "st", container_name = "tfstate" }
+  databricks_account_id = "00000000-0000-0000-0000-000000000000"
+  groups                = { uc_owner = "grp-uc-owners-dev", platform_admins = "grp-platform-admins" }
+  engineer_access       = "write"
+
+  domains = {
+    platform = { engineers_group = "grp-platform-engineers", extra_schemas = { ops = {}, reconciliation = {} } }
+    sales    = { engineers_group = "grp-sales-engineers", analysts_group = "grp-sales-analysts", sources = ["sap", "crm"] }
+  }
+
+  cluster_policies = {
+    job-classic = { kind = "job", node_type_ids = ["Standard_D4ds_v5"] }
+  }
+
+  sql_warehouses = {
+    dev-adhoc = {}
+  }
+}
+
+run "domain_conventions" {
+  command = plan
+
+  assert {
+    condition     = toset(keys(module.uc_domain["sales"].schema_full_names)) == toset(["bronze_sap", "bronze_crm", "landing", "silver", "gold"])
+    error_message = "A domain gets bronze_<source>, landing, silver and gold schemas."
+  }
+
+  assert {
+    condition     = toset(keys(module.uc_domain["platform"].schema_full_names)) == toset(["silver", "gold", "ops", "reconciliation"])
+    error_message = "A domain without sources gets no landing schema."
+  }
+
+  assert {
+    condition     = module.uc_domain["sales"].volume_paths["sap"] == "/Volumes/dev_sales/landing/sap"
+    error_message = "Each source gets a landing volume."
+  }
+
+  assert {
+    condition     = output.secret_scope == "keyvault"
+    error_message = "The secret scope name is identical in every environment."
+  }
+}
+
+run "shared_objects_only_where_enabled" {
+  command = plan
+
+  assert {
+    condition     = length(module.system_schemas) == 0 && length(module.governed_tags) == 0
+    error_message = "Shared objects must not be managed unless manage_shared_objects = true."
+  }
+}
+
+run "read_only_engineers_in_prod" {
+  command = plan
+
+  variables {
+    environment           = "prod"
+    groups                = { uc_owner = "grp-uc-owners-prod", platform_admins = "grp-platform-admins" }
+    engineer_access       = "read"
+    manage_shared_objects = true
+    governed_tags         = { data_classification = { values = ["public", "internal", "confidential", "restricted"] } }
+  }
+
+  assert {
+    condition     = length(module.governed_tags) == 1 && length(module.system_schemas) == 1
+    error_message = "The managing environment owns system schemas and governed tags."
+  }
+
+  assert {
+    condition     = module.uc_domain["sales"].catalog_name == "prod_sales"
+    error_message = "Catalog names follow the environment."
+  }
+}

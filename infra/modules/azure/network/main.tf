@@ -27,6 +27,7 @@ locals {
 }
 
 resource "azurerm_virtual_network" "this" {
+  #checkov:skip=CKV_AZURE_183:Azure-provided DNS is correct for a standalone VNet; hub DNS resolvers are set through var.network.dns_servers
   name                = var.names.virtual_network
   location            = var.location
   resource_group_name = var.resource_group_name

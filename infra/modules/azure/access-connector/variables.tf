@@ -27,14 +27,16 @@ variable "file_events" {
     queue/subscription yourself ("Provided" mode).
   EOT
   type = object({
-    enabled                    = bool
-    automatic_setup            = bool
-    storage_resource_group_ids = list(string)
+    enabled         = bool
+    automatic_setup = bool
+    # label => resource group ID. A map (static keys) because the IDs are unknown until the
+    # resource groups exist, and for_each keys must be known at plan time.
+    storage_resource_group_ids = map(string)
   })
   default = {
     enabled                    = true
     automatic_setup            = true
-    storage_resource_group_ids = []
+    storage_resource_group_ids = {}
   }
 }
 

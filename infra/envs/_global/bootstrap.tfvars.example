@@ -1,0 +1,57 @@
+# Copy to bootstrap.tfvars and fill in (no secrets: commit it so the bootstrap is reproducible).
+#   terraform -chdir=infra/layers/00-bootstrap apply -var-file=../../envs/_global/bootstrap.tfvars
+
+subscription_id = "<<FILL_ME>>" # platform/management subscription that holds the state
+prefix          = "dp"          # <<FILL_ME>> same as common.tfvars
+business_unit   = null
+location        = "westeurope" # <<FILL_ME>>
+location_short  = "weu"        # <<FILL_ME>>
+
+tags = {
+  cost_center = "<<FILL_ME>>"
+  owner       = "<<FILL_ME>>"
+}
+
+state_storage = {
+  replication_type       = "GRS"
+  allowed_ip_ranges      = ["<<FILL_ME>>"] # admin workstation / self-hosted runner egress CIDRs
+  allowed_subnet_ids     = []              # self-hosted runner subnet IDs (service endpoint Microsoft.Storage)
+  retention_days         = 30
+}
+
+environments = {
+  dev  = { subscription_id = "<<FILL_ME>>" }
+  test = { subscription_id = "<<FILL_ME>>" }
+  prod = { subscription_id = "<<FILL_ME>>" }
+}
+
+global_state_environment = "prod"
+
+create_identities = true
+identity_owners   = [] # object IDs of the platform admin group / break-glass accounts
+
+# GitHub Actions (GitHub.com). Immutable subjects (default) need the numeric IDs:
+#   gh api repos/<organization>/<repository> --jq '.owner.id, .id'
+ci = {
+  platform = "github"
+  github = {
+    organization   = "<<FILL_ME>>"
+    repository     = "<<FILL_ME>>"
+    subject_format = "immutable" # "name" only for older repositories that have not opted in
+    owner_id       = "<<FILL_ME>>"
+    repository_id  = "<<FILL_ME>>"
+  }
+}
+
+# Azure DevOps (alternative). First apply with federated_credentials = {}, create each service
+# connection as a draft using the app's client ID, then copy its Issuer and Subject identifier here
+# and apply again (see infra/README.md "CI identities").
+# ci = {
+#   platform = "azure_devops"
+#   azure_devops = {
+#     federated_credentials = {
+#       "dev/terraform" = { issuer = "<<FILL_ME>>", subject = "<<FILL_ME>>" }
+#       "dev/deploy"    = { issuer = "<<FILL_ME>>", subject = "<<FILL_ME>>" }
+#     }
+#   }
+# }

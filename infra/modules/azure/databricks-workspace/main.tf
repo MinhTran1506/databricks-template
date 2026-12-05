@@ -26,6 +26,7 @@ locals {
 }
 
 resource "azurerm_databricks_workspace" "this" {
+  #checkov:skip=CKV2_AZURE_48:DBFS root is disabled for data (legacy DBFS off); CMK for DBFS root is optional via customer_managed_keys.dbfs_cmk_enabled (company decision)
   name                        = var.name
   location                    = var.location
   resource_group_name         = var.resource_group_name
@@ -68,6 +69,10 @@ resource "azurerm_databricks_workspace" "this" {
   }
 
   lifecycle {
+    # The workspace holds workspace files, job run history and settings. To delete an environment on
+    # purpose, see "Tearing down an environment" in infra/README.md.
+    prevent_destroy = true
+
     precondition {
       condition     = var.public_network_access_enabled || var.backend_private_link_enabled
       error_message = "A workspace without public network access must use back-end Private Link (backend_private_link_enabled = true)."
@@ -124,12 +129,12 @@ module "pe_dbfs" {
 }
 
 data "azurerm_monitor_diagnostic_categories" "workspace" {
-  count       = var.log_analytics_workspace_id == null ? 0 : 1
+  count       = var.diagnostics_enabled ? 1 : 0
   resource_id = azurerm_databricks_workspace.this.id
 }
 
 resource "azurerm_monitor_diagnostic_setting" "workspace" {
-  count = var.log_analytics_workspace_id == null ? 0 : 1
+  count = var.diagnostics_enabled ? 1 : 0
 
   name                       = "diag-to-log-analytics"
   target_resource_id         = azurerm_databricks_workspace.this.id

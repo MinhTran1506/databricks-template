@@ -100,9 +100,15 @@ variable "container_soft_delete_days" {
 }
 
 variable "log_analytics_workspace_id" {
-  description = "Log Analytics workspace for blob-service diagnostic logs. null = no diagnostics."
+  description = "Log Analytics workspace for blob-service diagnostic logs. Used when diagnostics_enabled = true."
   type        = string
   default     = null
+}
+
+variable "diagnostics_enabled" {
+  description = "Send diagnostic logs to log_analytics_workspace_id. A separate switch because the workspace ID is often unknown until apply, and count must be known at plan time."
+  type        = bool
+  default     = true
 }
 
 variable "tags" {

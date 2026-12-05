@@ -89,7 +89,7 @@ module "access_connector" {
   file_events = {
     enabled                    = true
     automatic_setup            = var.file_events_automatic_setup
-    storage_resource_group_ids = [azurerm_resource_group.this.id]
+    storage_resource_group_ids = { environment = azurerm_resource_group.this.id }
   }
 
   tags = local.tags
@@ -170,9 +170,10 @@ module "key_vault" {
 
   access_policies = merge(
     {
-      # The identity running Terraform manages secrets it may need to seed (it never purges).
+      # The environment's Terraform SP reads connection secrets (layer 30) and may seed secrets.
+      # Explicit object ID so a human `az login` run does not swap the policy to that person.
       terraform = {
-        object_id          = data.azurerm_client_config.current.object_id
+        object_id          = coalesce(var.terraform_principal_object_id, data.azurerm_client_config.current.object_id)
         secret_permissions = ["Get", "List", "Set", "Delete", "Recover", "Backup", "Restore"]
       }
       # Databricks control plane reads secrets for Key Vault-backed secret scopes.
