@@ -165,6 +165,7 @@ variable "usage_policies" {
     enabled = optional(bool, false)
     policies = optional(map(object({
       custom_tags = map(string)
+      user_groups = optional(list(string), [])
     })), {})
     budget = optional(object({
       display_name      = string

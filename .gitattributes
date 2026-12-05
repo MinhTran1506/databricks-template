@@ -3,3 +3,5 @@
 *.png binary
 *.jpg binary
 *.xlsx binary
+# AI/BI dashboards are JSON: keep them diffable text.
+*.lvdash.json text

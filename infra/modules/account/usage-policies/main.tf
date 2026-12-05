@@ -17,6 +17,19 @@ resource "databricks_budget_policy" "this" {
   ]
 }
 
+# Only principals with the policy's user role can attach it to a job or pipeline (bundle variable
+# budget_policy_id). The rule set is authoritative for the policy: account admins keep full control.
+resource "databricks_access_control_rule_set" "policy_users" {
+  for_each = var.policies
+
+  name = "accounts/${var.account_id}/budgetPolicies/${databricks_budget_policy.this[each.key].policy_id}/ruleSets/default"
+
+  grant_rules {
+    role       = "roles/budgetPolicy.user"
+    principals = distinct(concat(var.default_users, [for g in each.value.user_groups : "groups/${g}"]))
+  }
+}
+
 resource "databricks_budget" "this" {
   count = var.budget == null ? 0 : 1
 

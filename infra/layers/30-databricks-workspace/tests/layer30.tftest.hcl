@@ -50,7 +50,7 @@ variables {
   engineer_access       = "write"
 
   domains = {
-    platform = { engineers_group = "grp-platform-engineers", extra_schemas = { ops = {}, reconciliation = {} } }
+    platform = { engineers_group = "grp-platform-engineers", extra_schemas = { observability = {}, reconciliation = {} } }
     sales    = { engineers_group = "grp-sales-engineers", analysts_group = "grp-sales-analysts", sources = ["sap", "crm"] }
   }
 
@@ -67,18 +67,28 @@ run "domain_conventions" {
   command = plan
 
   assert {
-    condition     = toset(keys(module.uc_domain["sales"].schema_full_names)) == toset(["bronze_sap", "bronze_crm", "landing", "silver", "gold"])
-    error_message = "A domain gets bronze_<source>, landing, silver and gold schemas."
+    condition     = toset(keys(module.uc_domain["sales"].schema_full_names)) == toset(["bronze_sap", "bronze_crm", "landing", "silver", "gold", "ops"])
+    error_message = "A domain gets bronze_<source>, landing, silver, gold and ops schemas."
   }
 
   assert {
-    condition     = toset(keys(module.uc_domain["platform"].schema_full_names)) == toset(["silver", "gold", "ops", "reconciliation"])
+    condition     = toset(keys(module.uc_domain["platform"].schema_full_names)) == toset(["silver", "gold", "ops", "observability", "reconciliation"])
     error_message = "A domain without sources gets no landing schema."
   }
 
   assert {
     condition     = module.uc_domain["sales"].volume_paths["sap"] == "/Volumes/dev_sales/landing/sap"
     error_message = "Each source gets a landing volume."
+  }
+
+  assert {
+    condition     = output.bundle_settings.host == "https://adb-1234567890123456.7.azuredatabricks.net" && output.bundle_settings.run_as_service_principal == "33333333-3333-3333-3333-333333333333"
+    error_message = "bundle_settings exposes the values bundles/_shared/targets.yml needs."
+  }
+
+  assert {
+    condition     = output.bundle_settings.warehouse_names == tolist(["dev-adhoc"]) && output.bundle_settings.catalogs["sales"] == "dev_sales"
+    error_message = "bundle_settings lists warehouse names (bundle lookups) and catalogs."
   }
 
   assert {
@@ -110,6 +120,11 @@ run "read_only_engineers_in_prod" {
   assert {
     condition     = length(module.governed_tags) == 1 && length(module.system_schemas) == 1
     error_message = "The managing environment owns system schemas and governed tags."
+  }
+
+  assert {
+    condition     = contains(module.system_schemas[0].readers, "33333333-3333-3333-3333-333333333333")
+    error_message = "The run SP reads system tables (it owns the platform-observability views)."
   }
 
   assert {

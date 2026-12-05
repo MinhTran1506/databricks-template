@@ -186,6 +186,19 @@ the Azure CLI session. In CI the pipelines use OIDC (`ARM_USE_OIDC=true`, no sec
 | Check the browser-auth endpoint | one workspace per region and private DNS zone hosts the `browser_authentication` endpoint; deleting that workspace breaks SSO for the others | keep `create_browser_authentication_endpoint = true` in exactly one long-lived environment |
 | Check the Key Vault-backed secret scope (first apply) | creating an `AZURE_KEYVAULT` scope needs an Entra token of an identity with Key Vault Contributor, Contributor or Owner on the vault; layer 00 gives the Terraform SP Contributor on the environment subscription, which covers it. Validate once in a sandbox: some tenants still reject service principals here | if layer 30 fails on `databricks_secret_scope`, a platform admin with Contributor on the vault creates the scope once (`databricks secrets create-scope keyvault --scope-backend-type AZURE_KEYVAULT --resource-id <vault id> --dns-name <vault uri>`) and you `import` it (`to = module.secret_scopes.databricks_secret_scope.this["keyvault"]`, `id = "keyvault"`) |
 
+### 5. Values for the bundles
+
+Layer 30 outputs everything `bundles/_shared/targets.yml` needs for its environment:
+
+```bash
+terraform -chdir=infra/layers/30-databricks-workspace output bundle_settings
+```
+
+`host` → `targets.<env>.workspace.host`, `run_as_service_principal` → `targets.<env>.variables.run_as_service_principal`,
+`warehouse_names` must contain `<env>-etl` (bundles look the warehouse up by name), and `catalogs` lists the
+`<env>_<domain>` catalogs products deploy into. Usage policy IDs for `budget_policy_id` come from layer 20
+(`terraform output usage_policy_ids`).
+
 ## Day-2 changes
 
 | I want to… | Change | Layer |

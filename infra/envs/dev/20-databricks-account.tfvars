@@ -53,8 +53,9 @@ ncc_extra_private_endpoint_rules = {}
 usage_policies = {
   enabled = true
   policies = {
-    "dev-platform" = { custom_tags = { cost_center = "<<FILL_ME>>", domain = "platform" } }
-    "dev-sales"    = { custom_tags = { cost_center = "<<FILL_ME>>", domain = "sales" } }
+    # user_groups: engineers deploy personal dev bundles, so they attach the policy themselves.
+    "dev-platform" = { custom_tags = { cost_center = "<<FILL_ME>>", domain = "platform" }, user_groups = ["grp-dbx-data-engineers"] }
+    "dev-sales"    = { custom_tags = { cost_center = "<<FILL_ME>>", domain = "sales" }, user_groups = ["grp-dbx-sales-engineers"] }
   }
   budget = {
     display_name      = "dev-monthly"

@@ -16,7 +16,7 @@ domains = {
     comment         = "Platform operations: pipeline audit, data quality results, migration reconciliation."
     engineers_group = "grp-dbx-data-engineers"
     extra_schemas = {
-      ops            = { comment = "Operational tables (run audit, data quality, monitoring)." }
+      observability  = { comment = "Platform observability views over system tables (bundles/platform-observability)." }
       reconciliation = { comment = "Migration reconciliation results (legacy vs. lakehouse)." }
     }
   }

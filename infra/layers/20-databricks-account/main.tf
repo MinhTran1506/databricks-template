@@ -127,7 +127,13 @@ module "usage_policies" {
   source = "../../modules/account/usage-policies"
   count  = var.usage_policies.enabled ? 1 : 0
 
+  account_id   = var.databricks_account_id
   workspace_id = module.workspace.workspace_id
   policies     = var.usage_policies.policies
-  budget       = var.usage_policies.budget
+  # The deploy SP attaches the policy when it deploys a bundle; the run SP runs the workloads.
+  default_users = [
+    "servicePrincipals/${var.service_principal_application_ids.deploy}",
+    "servicePrincipals/${var.service_principal_application_ids.run}",
+  ]
+  budget = var.usage_policies.budget
 }

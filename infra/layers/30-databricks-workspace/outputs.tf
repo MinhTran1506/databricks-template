@@ -5,6 +5,17 @@ output "workspace_url" {
   value       = local.a.workspace_url
 }
 
+output "bundle_settings" {
+  description = "Values for bundles/_shared/targets.yml and variables.yml of this environment's bundle target."
+  value = {
+    host                     = local.a.workspace_url
+    run_as_service_principal = local.sp.run
+    deploy_service_principal = local.sp.deploy
+    warehouse_names          = sort(keys(var.sql_warehouses))
+    catalogs                 = { for d, m in module.uc_domain : d => m.catalog_name }
+  }
+}
+
 output "catalogs" {
   description = "Domain => catalog name (bundle variable catalog)."
   value       = { for d, m in module.uc_domain : d => m.catalog_name }

@@ -82,6 +82,11 @@ locals {
             grants = { for g in [cfg.analysts_group] : g => local.privileges.analyst_gold if g != null }
           }
         },
+        {
+          # Every product publishes its pipeline event logs here (queried by platform-observability)
+          # and keeps its run-audit tables next to them, inside the domain's own access boundary.
+          ops = { comment = "Operational tables: pipeline event logs, run audit, data quality results.", grants = {} }
+        },
         cfg.extra_schemas,
       )
 
@@ -252,7 +257,9 @@ module "system_schemas" {
   source = "../../modules/workspace/system-schemas"
   count  = var.manage_shared_objects ? 1 : 0
 
-  readers = var.system_table_readers
+  # The run SP owns the platform-observability views; a view is evaluated with its owner's rights,
+  # so readers of the views need no access to system tables themselves.
+  readers = distinct(concat([local.sp.run], var.system_table_readers))
 }
 
 module "governed_tags" {

@@ -108,10 +108,10 @@ variable "engineer_access" {
 variable "domains" {
   description = <<-EOT
     Domain catalogs (<env>_<domain>). A "platform" entry is mandatory: <env>_platform holds
-    operational tables (ops), migration reconciliation results and shared utilities.
+    platform operations (observability views), migration reconciliation results and shared utilities.
     sources: source systems feeding the domain. Each one gets a bronze_<source> schema and an
     external volume landing.<source> on the landing container (target of file drops / ADF copies).
-    Every domain also gets silver and gold schemas.
+    Every domain also gets silver, gold and ops (pipeline event logs, run audit) schemas.
     engineers_group: builds the domain data products. analysts_group: reads gold only.
     extra_schemas / extra_volumes / extra_catalog_grants: anything beyond the convention.
     tags: Unity Catalog tags on the catalog (domain is added automatically).
@@ -149,9 +149,9 @@ variable "domains" {
   # merge() would silently let an extra_* entry replace a convention object (and its grants).
   validation {
     condition = alltrue([for d in values(var.domains) : length(setintersection(
-      keys(d.extra_schemas), concat(["landing", "silver", "gold"], [for s in d.sources : "bronze_${s}"])
+      keys(d.extra_schemas), concat(["landing", "silver", "gold", "ops"], [for s in d.sources : "bronze_${s}"])
     )) == 0])
-    error_message = "extra_schemas must not redefine landing, silver, gold or bronze_<source> schemas."
+    error_message = "extra_schemas must not redefine landing, silver, gold, ops or bronze_<source> schemas."
   }
 
   validation {
