@@ -68,6 +68,8 @@ cluster_policies = {
     description   = "Classic job clusters for workloads serverless cannot run."
     node_type_ids = ["Standard_D4ds_v5", "Standard_D8ds_v5", "Standard_E8ds_v5"]
     max_workers   = 8
+    # In dev, jobs run as the engineer who deployed them, so engineers need the job policies too.
+    can_use_groups = ["grp-dbx-data-engineers", "grp-dbx-sales-engineers"]
   }
   "interactive-dedicated" = {
     kind                     = "interactive"
@@ -79,10 +81,11 @@ cluster_policies = {
     can_use_groups           = ["grp-dbx-data-engineers", "grp-dbx-sales-engineers"]
   }
   "lakeflow-connect-gateway" = {
-    kind          = "dlt"
-    description   = "Lakeflow Connect ingestion gateways (classic compute in the workspace VNet)."
-    node_type_ids = ["Standard_E4ds_v5", "Standard_E8ds_v5"]
-    max_workers   = 2
+    kind           = "dlt"
+    description    = "Lakeflow Connect ingestion gateways (classic compute in the workspace VNet)."
+    node_type_ids  = ["Standard_E4ds_v5", "Standard_E8ds_v5"]
+    max_workers    = 2
+    can_use_groups = ["grp-dbx-data-engineers", "grp-dbx-sales-engineers"]
   }
 }
 
@@ -96,7 +99,8 @@ sql_warehouses = {
   "dev-etl" = {
     cluster_size     = "Small"
     max_num_clusters = 2
-    can_use          = ["grp-dbx-data-engineers"]
+    # Dev SQL tasks and alerts run as the engineer who deployed them.
+    can_use = ["grp-dbx-data-engineers", "grp-dbx-sales-engineers"]
   }
 }
 

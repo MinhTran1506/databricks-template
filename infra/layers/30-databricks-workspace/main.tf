@@ -41,16 +41,18 @@ locals {
   landing_root = local.f.storage_accounts.lake.container_urls["landing"]
 
   # Privilege bundles (Unity Catalog API names). Granted at catalog level and inherited below.
+  # CREATE_VOLUME: a Lakeflow Connect gateway creates its staging volume in the ops schema.
   privileges = {
     run = [
       "USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "CREATE_TABLE", "CREATE_MATERIALIZED_VIEW",
-      "CREATE_FUNCTION", "EXECUTE", "READ_VOLUME", "WRITE_VOLUME",
+      "CREATE_FUNCTION", "CREATE_VOLUME", "EXECUTE", "READ_VOLUME", "WRITE_VOLUME",
     ]
     deploy = ["USE_CATALOG", "USE_SCHEMA", "BROWSE"]
     engineer = {
       write = [
         "USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "CREATE_SCHEMA", "CREATE_TABLE",
-        "CREATE_MATERIALIZED_VIEW", "CREATE_FUNCTION", "EXECUTE", "READ_VOLUME", "WRITE_VOLUME", "BROWSE",
+        "CREATE_MATERIALIZED_VIEW", "CREATE_FUNCTION", "CREATE_VOLUME", "EXECUTE", "READ_VOLUME", "WRITE_VOLUME",
+        "BROWSE",
       ]
       read = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "EXECUTE", "READ_VOLUME", "BROWSE"]
     }
