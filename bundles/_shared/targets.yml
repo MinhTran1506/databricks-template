@@ -1,0 +1,69 @@
+# Deployment targets shared by every bundle: one per environment (dev / test / prod).
+#
+# Values per environment come from Terraform layer 30:
+#   terraform -chdir=infra/layers/30-databricks-workspace output bundle_settings
+# Hosts are written as literal URLs (the CLI must parse them); replace the example hosts.
+
+# Mandatory tags on every job and pipeline (and their serverless usage records in
+# system.billing.usage). ci/scripts/check_bundle_conformance.py fails a bundle without them.
+presets:
+  tags:
+    cost_center: ${var.cost_center}
+    domain: ${var.domain}
+    product: ${var.product}
+    owner: ${var.owner_group}
+    environment: ${bundle.target}
+    data_classification: ${var.data_classification}
+
+targets:
+  # Personal development: each developer deploys their own copy (names prefixed "[dev <user>]",
+  # schedules paused, pipelines in development mode) into personal schemas
+  # dev_<user>_<product>_silver etc. that the bundle declares itself (targets.dev.resources.schemas).
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-1000000000000001.1.azuredatabricks.net # <<FILL_ME>> dev bundle_settings.host
+    presets:
+      # Each deploy builds wheels with a unique version, so a rebuilt wheel is reinstalled.
+      artifacts_dynamic_version: true
+    variables:
+      alert_pause_status: PAUSED
+      run_as_service_principal: "<<FILL_ME>>" # dev bundle_settings.run_as_service_principal
+      deploy_service_principal: "<<FILL_ME>>" # dev bundle_settings.deploy_service_principal
+
+  # Integration tests: CI (deploy SP) deploys every changed bundle, runs it and checks the results.
+  # Schedules stay paused; runs are started by CI (`databricks bundle run`).
+  test:
+    mode: production
+    workspace:
+      host: https://adb-1000000000000002.2.azuredatabricks.net # <<FILL_ME>> test bundle_settings.host
+      # One copy per bundle under the deploying identity's home (the deploy SP in CI).
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+      sync_mode: overwrite
+    run_as:
+      service_principal_name: ${var.run_as_service_principal}
+    presets:
+      trigger_pause_status: PAUSED
+    variables:
+      alert_pause_status: PAUSED
+      run_as_service_principal: "<<FILL_ME>>" # test bundle_settings.run_as_service_principal
+      deploy_service_principal: "<<FILL_ME>>" # test bundle_settings.deploy_service_principal
+
+  # Production: deployed by CI from main only, after the approval gate.
+  prod:
+    mode: production
+    workspace:
+      host: https://adb-1000000000000003.3.azuredatabricks.net # <<FILL_ME>> prod bundle_settings.host
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+      sync_mode: overwrite
+    git:
+      # `bundle deploy -t prod` refuses to run from any other branch (validate still works on PRs).
+      branch: main
+    run_as:
+      service_principal_name: ${var.run_as_service_principal}
+    presets:
+      trigger_pause_status: UNPAUSED
+    variables:
+      run_as_service_principal: "<<FILL_ME>>" # prod bundle_settings.run_as_service_principal
+      deploy_service_principal: "<<FILL_ME>>" # prod bundle_settings.deploy_service_principal

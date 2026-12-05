@@ -1,0 +1,30 @@
+# for_each task: run the same task once per item (per region, per source table, per month of a
+# backfill), with bounded parallelism. Each iteration is retried on its own.
+resources:
+  jobs:
+    example_for_each:
+      name: ${var.product}_for_each
+      description: Loads every region in parallel (at most four at a time).
+      parameters:
+        - name: regions
+          default: '["north", "south", "east", "west"]'
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: per_region
+          for_each_task:
+            inputs: "{{job.parameters.regions}}"
+            concurrency: 4
+            task:
+              task_key: per_region_iteration
+              environment_key: default
+              max_retries: 1
+              spark_python_task:
+                python_file: ../src/example_task.py
+                parameters: ["--region", "{{input}}", "--catalog", "${var.catalog}"]

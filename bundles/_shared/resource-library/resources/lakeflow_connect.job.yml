@@ -1,0 +1,16 @@
+# Schedule for the Lakeflow Connect ingestion pipeline (ingestion pipelines cannot run continuously;
+# the gateway keeps capturing changes between runs).
+resources:
+  jobs:
+    example_lakeflow_connect:
+      name: ${var.product}_lakeflow_connect
+      description: Applies staged source changes to bronze every 30 minutes.
+      schedule:
+        quartz_cron_expression: "0 0/30 * * * ?"
+        timezone_id: ${var.timezone}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: ingest
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.example_ingestion.id}

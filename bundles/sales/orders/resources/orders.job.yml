@@ -1,0 +1,38 @@
+# Orchestration of the product. Trigger and schedule pause status follow the target presets
+# (paused in dev and test, active in prod).
+resources:
+  jobs:
+    orders_job:
+      name: ${var.domain}_${var.product}
+      description: Loads new landing files into bronze, silver and gold as they arrive.
+      # Event-driven: starts when files land, instead of polling on a schedule. Terraform enables
+      # file events on the landing external location, so large folders are cheap to watch.
+      trigger:
+        file_arrival:
+          url: ${var.landing_path}/ # a volume folder; the trailing slash matters
+          # Collect bursts of files into one run.
+          min_time_between_triggers_seconds: 300
+          wait_after_last_change_seconds: 120
+      # A pipeline update must not overlap the next one: queue instead of skipping.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      timeout_seconds: 7200
+      health:
+        rules:
+          - metric: RUN_DURATION_SECONDS
+            op: GREATER_THAN
+            value: 3600
+      email_notifications:
+        on_failure: ${var.notification_emails}
+        on_duration_warning_threshold_exceeded: ${var.notification_emails}
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
+      tasks:
+        - task_key: transform
+          # Transient failures (for example a source briefly unavailable): retry once.
+          max_retries: 1
+          min_retry_interval_millis: 300000
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.orders_pipeline.id}

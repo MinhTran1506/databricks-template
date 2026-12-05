@@ -1,0 +1,33 @@
+# Lakeflow Connect INGESTION pipeline: applies the changes staged by the gateway to bronze streaming
+# tables (serverless, triggered by lakeflow_connect.job.yml). No code: tables are declared here.
+resources:
+  pipelines:
+    example_ingestion:
+      name: ${var.product}_ingestion
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.bronze_erp_schema}
+      ingestion_definition:
+        # The connection is inherited from the gateway.
+        ingestion_gateway_id: ${resources.pipelines.example_gateway.id}
+        table_configuration:
+          scd_type: SCD_TYPE_1 # SCD_TYPE_2 keeps history in bronze; usually done in silver instead
+        objects:
+          # One table...
+          - table:
+              source_catalog: erp # the SQL Server database
+              source_schema: dbo
+              source_table: customers
+              destination_catalog: ${var.catalog}
+              destination_schema: ${var.bronze_erp_schema}
+          # ...or a whole schema (new source tables are picked up automatically).
+          - schema:
+              source_catalog: erp
+              source_schema: sales
+              destination_catalog: ${var.catalog}
+              destination_schema: ${var.bronze_erp_schema}
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_ingestion_event_log
+      budget_policy_id: ${var.budget_policy_id}

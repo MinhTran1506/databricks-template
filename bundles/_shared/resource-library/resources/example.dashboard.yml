@@ -1,0 +1,18 @@
+# AI/BI dashboard. Author it in the UI of your dev deployment, then copy the definition back:
+#   databricks bundle generate dashboard --resource example_dashboard --force          (once)
+#   databricks bundle generate dashboard --resource example_dashboard --watch --force  (while editing)
+# A dashboard made outside the bundle: --existing-id <id> --key <resource key>.
+# dataset_catalog / dataset_schema replace the catalog and schema used in the dashboard's queries,
+# so one definition works in every environment.
+resources:
+  dashboards:
+    example_dashboard:
+      display_name: ${var.product} example
+      file_path: ../src/example.lvdash.json
+      # The adhoc warehouse: with embed_credentials false the viewer's queries run on it, so it must
+      # be one the viewers have CAN_USE on (analysts never get the etl warehouse).
+      warehouse_id: ${var.dashboard_warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${var.gold_schema}
+      # Viewers query with their own Unity Catalog permissions (no shared credentials).
+      embed_credentials: false

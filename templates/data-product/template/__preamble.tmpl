@@ -1,0 +1,19 @@
+# Preamble: template directives only, never written to the output.
+#
+# Removes the files that the chosen options do not need. Paths are relative to the output folder.
+
+{{skip "__preamble"}}
+
+{{if ne .ingestion_pattern "autoloader"}}
+  {{skip "{{.product_name}}/src/pipeline/transformations/bronze.py"}}
+{{end}}
+
+{{if ne .ingestion_pattern "lakeflow-connect"}}
+  {{skip "{{.product_name}}/resources/{{.product_name}}_gateway.pipeline.yml"}}
+  {{skip "{{.product_name}}/resources/{{.product_name}}_ingestion.pipeline.yml"}}
+{{end}}
+
+{{if ne .include_dashboard "yes"}}
+  {{skip "{{.product_name}}/resources/{{.product_name}}.dashboard.yml"}}
+  {{skip "{{.product_name}}/src/dashboards"}}
+{{end}}

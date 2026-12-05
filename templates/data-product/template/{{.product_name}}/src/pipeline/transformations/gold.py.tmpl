@@ -1,0 +1,21 @@
+"""Gold: daily {{.product_name}} figures for reporting (and the product dashboard).
+
+Replace or extend with the product's business measures; keep the logic in {{.product_name}}_lib so it is
+unit-tested.
+"""
+
+from pyspark import pipelines as dp
+
+from {{.product_name}}_lib.transformations import daily_counts
+
+GOLD_SCHEMA = spark.conf.get("gold_schema")  # noqa: F821
+KEY_COLUMN = spark.conf.get("key_column")  # noqa: F821
+DATE_COLUMN = spark.conf.get("date_column")  # noqa: F821
+
+
+@dp.materialized_view(
+    name=f"{GOLD_SCHEMA}.{{.product_name}}_by_day",
+    comment="{{.product_name}} records and distinct {{.key_column}} values per day of {{.date_column}} (gold).",
+)
+def gold():
+    return daily_counts(spark.read.table("{{.product_name}}"), DATE_COLUMN, KEY_COLUMN)  # noqa: F821

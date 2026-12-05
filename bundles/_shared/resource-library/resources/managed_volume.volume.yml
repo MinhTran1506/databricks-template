@@ -1,0 +1,17 @@
+# Product-owned managed volume (files the product produces or keeps: exports, reference files).
+# Landing volumes for source files are Terraform's (external, on the landing container).
+# The deploying identity needs CREATE_VOLUME on the schema; grant it in layer 30
+# (domains.<d>.extra_catalog_grants) only for products that need volumes.
+resources:
+  volumes:
+    example_files:
+      catalog_name: ${var.catalog}
+      schema_name: ${var.silver_schema}
+      name: ${var.product}_files
+      volume_type: MANAGED
+      comment: Files produced by ${var.product}.
+      # Volumes use Unity Catalog grants, not workspace permissions.
+      grants:
+        - principal: ${var.engineers_group}
+          privileges:
+            - READ_VOLUME

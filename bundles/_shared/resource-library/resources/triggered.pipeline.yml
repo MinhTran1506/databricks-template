@@ -1,0 +1,33 @@
+# Triggered Lakeflow Spark Declarative Pipeline on serverless compute (the default for ETL).
+# Runs when a job (or a person) starts an update; processes only new data each time.
+resources:
+  pipelines:
+    example_triggered:
+      name: ${var.product}_triggered
+      serverless: true
+      # Unity Catalog: default catalog/schema for unqualified table names (not the legacy `target`).
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      # root_path is the pipeline's source root and is put on sys.path, so helper modules next to
+      # the transformations folder are importable; only files matched by the glob are pipeline code.
+      root_path: ../src/example_pipeline
+      libraries:
+        - glob:
+            include: ../src/example_pipeline/transformations/**
+      # Settings read in code with spark.conf.get(...); one pipeline definition for every environment.
+      configuration:
+        landing_path: ${var.landing_root}/example_source
+      # Event log as a Unity Catalog table: expectations, lineage and run history become queryable
+      # (platform-observability and the data-quality collector read it).
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_triggered_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

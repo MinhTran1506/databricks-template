@@ -1,0 +1,521 @@
+{
+  "datasets": [
+    {
+      "name": "ds_cost_daily",
+      "displayName": "Cost per day (90 days)",
+      "queryLines": [
+        "SELECT usage_date, billing_origin_product, coalesce(domain, '(untagged)') AS domain, ",
+        "  coalesce(environment, '(untagged)') AS environment, sum(list_cost) AS list_cost, sum(usage_quantity) AS usage_quantity ",
+        "FROM v_cost_daily ",
+        "WHERE usage_date >= current_date() - INTERVAL 90 DAYS ",
+        "GROUP BY ALL"
+      ]
+    },
+    {
+      "name": "ds_untagged_daily",
+      "displayName": "Untagged cost per day (30 days)",
+      "queryLines": [
+        "SELECT usage_date, sum(list_cost) AS list_cost ",
+        "FROM v_untagged_cost ",
+        "WHERE usage_date >= current_date() - INTERVAL 30 DAYS ",
+        "GROUP BY usage_date"
+      ]
+    },
+    {
+      "name": "ds_untagged_top",
+      "displayName": "Top untagged workloads (30 days)",
+      "queryLines": [
+        "SELECT coalesce(job_name, job_id, pipeline_id, warehouse_id, cluster_id, notebook_path, sku_name) AS workload, ",
+        "  billing_origin_product, missing_tags, run_as, workspace_id, sum(list_cost) AS list_cost ",
+        "FROM v_untagged_cost ",
+        "WHERE usage_date >= current_date() - INTERVAL 30 DAYS ",
+        "GROUP BY ALL ",
+        "ORDER BY list_cost DESC ",
+        "LIMIT 100"
+      ]
+    },
+    {
+      "name": "ds_job_failures",
+      "displayName": "Job failures (30 days)",
+      "queryLines": [
+        "SELECT date_trunc('DAY', end_time) AS failure_date, end_time, coalesce(domain, '(untagged)') AS domain, ",
+        "  coalesce(environment, '(untagged)') AS environment, job_name, failed_tasks, result_state, termination_code, ",
+        "  attempts, run_as, workspace_id, job_id, run_id ",
+        "FROM v_job_failures ",
+        "ORDER BY end_time DESC"
+      ]
+    },
+    {
+      "name": "ds_pipeline_updates",
+      "displayName": "Pipeline updates (30 days)",
+      "queryLines": [
+        "SELECT date_trunc('DAY', start_time) AS update_date, update_id, result_state, pipeline_name, pipeline_type, ",
+        "  coalesce(domain, '(untagged)') AS domain, coalesce(environment, '(untagged)') AS environment, duration_seconds ",
+        "FROM v_pipeline_updates ",
+        "WHERE start_time >= current_date() - INTERVAL 30 DAYS"
+      ]
+    },
+    {
+      "name": "ds_warehouse_daily",
+      "displayName": "SQL warehouse load (30 days)",
+      "queryLines": [
+        "SELECT query_date, coalesce(warehouse_name, warehouse_id) AS warehouse, queries, failed_queries, ",
+        "  p95_duration_ms, queued_seconds ",
+        "FROM v_warehouse_query_stats ",
+        "WHERE query_date >= current_date() - INTERVAL 30 DAYS"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "cost",
+      "displayName": "Cost",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "cost-intro",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Platform cost\n",
+                "\n",
+                "List-price cost (USD) from `system.billing`, all workspaces of the account in this region. ",
+                "List price, not your negotiated price: use it for trends and chargeback shares. ",
+                "**Untagged** cost has no `cost_center`, `domain` or `product` tag and cannot be charged back."
+              ]
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 6, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "cost-total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cost_daily",
+                  "fields": [
+                    {"name": "sum(list_cost)", "expression": "SUM(`list_cost`)"},
+                    {"name": "daily(usage_date)", "expression": "DATE_TRUNC(\"DAY\", `usage_date`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(list_cost)",
+                  "displayName": "List cost",
+                  "format": {"type": "number-currency", "currencyCode": "USD", "abbreviation": "compact", "decimalPlaces": {"type": "max", "places": 1}}
+                },
+                "period": {"fieldName": "daily(usage_date)"}
+              },
+              "frame": {"showTitle": true, "title": "List cost, last 90 days"}
+            }
+          },
+          "position": {"x": 0, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "cost-untagged-total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_untagged_daily",
+                  "fields": [
+                    {"name": "sum(list_cost)", "expression": "SUM(`list_cost`)"},
+                    {"name": "daily(usage_date)", "expression": "DATE_TRUNC(\"DAY\", `usage_date`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(list_cost)",
+                  "displayName": "Untagged cost",
+                  "format": {"type": "number-currency", "currencyCode": "USD", "abbreviation": "compact", "decimalPlaces": {"type": "max", "places": 1}}
+                },
+                "period": {"fieldName": "daily(usage_date)"}
+              },
+              "frame": {"showTitle": true, "title": "Untagged cost, last 30 days"}
+            }
+          },
+          "position": {"x": 3, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "cost-trend-by-product",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cost_daily",
+                  "fields": [
+                    {"name": "daily(usage_date)", "expression": "DATE_TRUNC(\"DAY\", `usage_date`)"},
+                    {"name": "billing_origin_product", "expression": "`billing_origin_product`"},
+                    {"name": "sum(list_cost)", "expression": "SUM(`list_cost`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {"fieldName": "daily(usage_date)", "scale": {"type": "temporal"}, "displayName": "Day"},
+                "y": {"fieldName": "sum(list_cost)", "scale": {"type": "quantitative"}, "displayName": "List cost (USD)"},
+                "color": {"fieldName": "billing_origin_product", "scale": {"type": "categorical"}, "displayName": "Product"}
+              },
+              "frame": {"showTitle": true, "title": "Daily cost by Databricks product"}
+            }
+          },
+          "position": {"x": 0, "y": 5, "width": 6, "height": 6}
+        },
+        {
+          "widget": {
+            "name": "cost-by-domain",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cost_daily",
+                  "fields": [
+                    {"name": "domain", "expression": "`domain`"},
+                    {"name": "environment", "expression": "`environment`"},
+                    {"name": "sum(list_cost)", "expression": "SUM(`list_cost`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {"fieldName": "sum(list_cost)", "scale": {"type": "quantitative"}, "displayName": "List cost (USD)"},
+                "y": {"fieldName": "domain", "scale": {"type": "categorical"}, "displayName": "Domain"},
+                "color": {"fieldName": "environment", "scale": {"type": "categorical"}, "displayName": "Environment"}
+              },
+              "frame": {"showTitle": true, "title": "Cost by domain and environment, last 90 days"}
+            }
+          },
+          "position": {"x": 0, "y": 11, "width": 3, "height": 6}
+        },
+        {
+          "widget": {
+            "name": "cost-untagged-top",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_untagged_top",
+                  "fields": [
+                    {"name": "workload", "expression": "`workload`"},
+                    {"name": "billing_origin_product", "expression": "`billing_origin_product`"},
+                    {"name": "missing_tags", "expression": "`missing_tags`"},
+                    {"name": "run_as", "expression": "`run_as`"},
+                    {"name": "workspace_id", "expression": "`workspace_id`"},
+                    {"name": "list_cost", "expression": "`list_cost`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "workload", "displayName": "Workload"},
+                  {"fieldName": "billing_origin_product", "displayName": "Product"},
+                  {"fieldName": "missing_tags", "displayName": "Missing tags"},
+                  {"fieldName": "run_as", "displayName": "Run as"},
+                  {"fieldName": "workspace_id", "displayName": "Workspace"},
+                  {"fieldName": "list_cost", "displayName": "List cost (USD)", "format": {"type": "number-currency", "currencyCode": "USD", "decimalPlaces": {"type": "max", "places": 2}}}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Top untagged workloads, last 30 days"}
+            }
+          },
+          "position": {"x": 3, "y": 11, "width": 3, "height": 6}
+        }
+      ]
+    },
+    {
+      "name": "reliability",
+      "displayName": "Reliability",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "reliability-intro",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Jobs, pipelines and SQL warehouses\n",
+                "\n",
+                "From `system.lakeflow` and `system.query`. A failure counts the **last attempt** of a run (repairs included). ",
+                "Data lags by up to an hour."
+              ]
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 6, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "job-failures-total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_job_failures",
+                  "fields": [
+                    {"name": "count(run_id)", "expression": "COUNT(`run_id`)"},
+                    {"name": "daily(failure_date)", "expression": "DATE_TRUNC(\"DAY\", `failure_date`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {"fieldName": "count(run_id)", "displayName": "Failed runs"},
+                "period": {"fieldName": "daily(failure_date)"}
+              },
+              "frame": {"showTitle": true, "title": "Failed job runs, last 30 days"}
+            }
+          },
+          "position": {"x": 0, "y": 2, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "job-failures-by-domain",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_job_failures",
+                  "fields": [
+                    {"name": "daily(failure_date)", "expression": "DATE_TRUNC(\"DAY\", `failure_date`)"},
+                    {"name": "domain", "expression": "`domain`"},
+                    {"name": "count(run_id)", "expression": "COUNT(`run_id`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {"fieldName": "daily(failure_date)", "scale": {"type": "temporal"}, "displayName": "Day"},
+                "y": {"fieldName": "count(run_id)", "scale": {"type": "quantitative"}, "displayName": "Failed runs"},
+                "color": {"fieldName": "domain", "scale": {"type": "categorical"}, "displayName": "Domain"}
+              },
+              "frame": {"showTitle": true, "title": "Failed job runs per day by domain"}
+            }
+          },
+          "position": {"x": 2, "y": 2, "width": 4, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "pipeline-updates-by-state",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_pipeline_updates",
+                  "fields": [
+                    {"name": "daily(update_date)", "expression": "DATE_TRUNC(\"DAY\", `update_date`)"},
+                    {"name": "result_state", "expression": "`result_state`"},
+                    {"name": "count(update_id)", "expression": "COUNT(`update_id`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {"fieldName": "daily(update_date)", "scale": {"type": "temporal"}, "displayName": "Day"},
+                "y": {"fieldName": "count(update_id)", "scale": {"type": "quantitative"}, "displayName": "Updates"},
+                "color": {
+                  "fieldName": "result_state",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {"value": "COMPLETED", "color": "#3BA272"},
+                      {"value": "FAILED", "color": "#D64545"},
+                      {"value": "CANCELED", "color": "#8C8C8C"},
+                      {"value": "RUNNING", "color": "#2272B4"}
+                    ]
+                  },
+                  "displayName": "Result"
+                }
+              },
+              "frame": {"showTitle": true, "title": "Pipeline updates per day by result"}
+            }
+          },
+          "position": {"x": 0, "y": 7, "width": 3, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "warehouse-queueing",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_warehouse_daily",
+                  "fields": [
+                    {"name": "daily(query_date)", "expression": "DATE_TRUNC(\"DAY\", `query_date`)"},
+                    {"name": "warehouse", "expression": "`warehouse`"},
+                    {"name": "sum(queued_seconds)", "expression": "SUM(`queued_seconds`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {"fieldName": "daily(query_date)", "scale": {"type": "temporal"}, "displayName": "Day"},
+                "y": {"fieldName": "sum(queued_seconds)", "scale": {"type": "quantitative"}, "displayName": "Queued (s)"},
+                "color": {"fieldName": "warehouse", "scale": {"type": "categorical"}, "displayName": "Warehouse"}
+              },
+              "frame": {"showTitle": true, "title": "SQL warehouse queueing per day (more = add clusters)"}
+            }
+          },
+          "position": {"x": 3, "y": 7, "width": 3, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "job-failures-recent",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_job_failures",
+                  "fields": [
+                    {"name": "end_time", "expression": "`end_time`"},
+                    {"name": "environment", "expression": "`environment`"},
+                    {"name": "domain", "expression": "`domain`"},
+                    {"name": "job_name", "expression": "`job_name`"},
+                    {"name": "failed_tasks", "expression": "`failed_tasks`"},
+                    {"name": "result_state", "expression": "`result_state`"},
+                    {"name": "termination_code", "expression": "`termination_code`"},
+                    {"name": "attempts", "expression": "`attempts`"},
+                    {"name": "run_as", "expression": "`run_as`"},
+                    {"name": "job_id", "expression": "`job_id`"},
+                    {"name": "run_id", "expression": "`run_id`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "end_time", "displayName": "Ended"},
+                  {"fieldName": "environment", "displayName": "Environment"},
+                  {"fieldName": "domain", "displayName": "Domain"},
+                  {"fieldName": "job_name", "displayName": "Job"},
+                  {"fieldName": "failed_tasks", "displayName": "Failed tasks"},
+                  {"fieldName": "result_state", "displayName": "Result"},
+                  {"fieldName": "termination_code", "displayName": "Termination code"},
+                  {"fieldName": "attempts", "displayName": "Attempts"},
+                  {"fieldName": "run_as", "displayName": "Run as"},
+                  {"fieldName": "job_id", "displayName": "Job ID"},
+                  {"fieldName": "run_id", "displayName": "Run ID"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Recent failed job runs"}
+            }
+          },
+          "position": {"x": 0, "y": 12, "width": 6, "height": 7}
+        }
+      ]
+    },
+    {
+      "name": "filters",
+      "displayName": "Filters",
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "filter-environment",
+            "queries": [
+              {"name": "cost_environment", "query": {"datasetName": "ds_cost_daily", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}},
+              {"name": "failures_environment", "query": {"datasetName": "ds_job_failures", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}},
+              {"name": "pipelines_environment", "query": {"datasetName": "ds_pipeline_updates", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}}
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {"fieldName": "environment", "displayName": "Environment", "queryName": "cost_environment"},
+                  {"fieldName": "environment", "displayName": "Environment", "queryName": "failures_environment"},
+                  {"fieldName": "environment", "displayName": "Environment", "queryName": "pipelines_environment"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Environment"}
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 2, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "filter-domain",
+            "queries": [
+              {"name": "cost_domain", "query": {"datasetName": "ds_cost_daily", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}},
+              {"name": "failures_domain", "query": {"datasetName": "ds_job_failures", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}},
+              {"name": "pipelines_domain", "query": {"datasetName": "ds_pipeline_updates", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}}
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {"fieldName": "domain", "displayName": "Domain", "queryName": "cost_domain"},
+                  {"fieldName": "domain", "displayName": "Domain", "queryName": "failures_domain"},
+                  {"fieldName": "domain", "displayName": "Domain", "queryName": "pipelines_domain"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Domain"}
+            }
+          },
+          "position": {"x": 2, "y": 0, "width": 2, "height": 2}
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {"light": "#FCFCFC", "dark": "#1F272D"},
+      "widgetBackgroundColor": {"light": "#FFFFFF", "dark": "#11171C"},
+      "widgetBorderColor": {"light": "#FFFFFF", "dark": "#11171C"},
+      "fontColor": {"light": "#11171C", "dark": "#E8ECF0"},
+      "selectionColor": {"light": "#2272B4", "dark": "#8ACAFF"},
+      "visualizationColors": ["#2272B4", "#3BA272", "#F2A93B", "#D64545", "#8C8C8C", "#7A5AB8", "#1D9BB2"],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}

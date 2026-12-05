@@ -1,0 +1,35 @@
+# Lakeflow Connect ingestion GATEWAY: reads the source database's change tracking / CDC
+# continuously and stages the changes in a volume in the ops schema. It runs on classic compute in
+# the workspace VNet (it must reach the database privately) under a Terraform cluster policy.
+#
+# Continuous in prod only. In dev and test the CLI deploys it with `continuous` off: both targets
+# pause triggers (development mode / presets.trigger_pause_status PAUSED), and that preset also
+# switches off `continuous` (checked with `bundle plan`). To test ingestion there, start the gateway,
+# run the ingestion pipeline, then stop it again (it holds classic compute while it runs):
+#   databricks pipelines start-update <gateway pipeline id>    (`bundle summary` shows the id)
+#   databricks pipelines stop <gateway pipeline id>
+# The connection (host, credentials from Key Vault) is created by Terraform layer 30.
+resources:
+  pipelines:
+    {{.product_name}}_gateway:
+      name: ${var.domain}_${var.product}_gateway
+      # Gateways must run continuously (Lakeflow Connect docs); for other pipelines this field is
+      # deprecated in favour of a continuous job. See above for dev and test.
+      continuous: true
+      catalog: ${var.catalog}
+      schema: ${var.ops_schema}
+      gateway_definition:
+        connection_name: ${var.connection_name}
+        gateway_storage_catalog: ${var.catalog}
+        gateway_storage_schema: ${var.ops_schema}
+        gateway_storage_name: ${var.product}_gateway_staging
+      clusters:
+        - label: default
+          policy_id: ${var.gateway_policy_id}
+          apply_policy_default_values: true
+      # A stopped gateway means no new data: tell the team at once.
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure

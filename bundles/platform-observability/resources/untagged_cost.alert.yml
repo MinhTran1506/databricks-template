@@ -1,0 +1,29 @@
+# Cost that cannot be charged back: usage without cost_center, domain or product tags. Usually a
+# hand-made cluster or warehouse, or a serverless workload without a usage policy.
+# Billing records arrive within about 12 hours, so the alert checks yesterday, in the afternoon.
+resources:
+  alerts:
+    untagged_cost:
+      display_name: "Platform: untagged cost yesterday above threshold (${bundle.target})"
+      warehouse_id: ${var.warehouse_id}
+      query_text: |
+        SELECT coalesce(sum(list_cost), 0) AS untagged_cost
+        FROM ${var.catalog}.${var.observability_schema}.v_untagged_cost
+        WHERE usage_date = current_date() - INTERVAL 1 DAY
+      evaluation:
+        comparison_operator: GREATER_THAN
+        source:
+          name: untagged_cost
+          display: untagged_cost
+        threshold:
+          value:
+            double_value: ${var.untagged_cost_threshold}
+        empty_result_state: UNKNOWN
+        notification:
+          notify_on_ok: false
+          subscriptions:
+            - destination_id: ${var.alert_destination_id}
+      schedule:
+        quartz_cron_schedule: "0 0 14 * * ?"
+        timezone_id: ${var.timezone}
+        pause_status: ${var.alert_pause_status}

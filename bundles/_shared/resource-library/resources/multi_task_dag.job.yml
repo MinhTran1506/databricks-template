@@ -1,0 +1,79 @@
+# Multi-task job (DAG) on serverless compute: the default shape of an orchestration job.
+# Ingest (Python) -> transform (pipeline) -> publish (SQL), with retries, timeouts, a duration
+# warning, failure notifications, job parameters, queueing and a schedule.
+resources:
+  jobs:
+    example_multi_task_dag:
+      name: ${var.product}_multi_task_dag
+      description: Ingest, transform and publish one day of data.
+
+      # Job parameters are shown in the UI and overridable per run:
+      #   databricks bundle run example_multi_task_dag --params run_date=2026-01-31
+      # Tasks read them as {{job.parameters.<name>}}. The default is a dynamic value reference.
+      parameters:
+        - name: run_date
+          default: "{{job.trigger.time.iso_date}}"
+        - name: catalog
+          default: ${var.catalog}
+
+      # Serverless: no cluster to size or patch; dependencies are declared per environment.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id} # [PUBLIC PREVIEW] usage policy; empty = workspace default
+
+      # Tasks are idempotent per run_date but not safe to run concurrently: queue instead of skipping.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      timeout_seconds: 7200
+      health:
+        rules:
+          # Warn well before the timeout, so someone can look before the run is killed.
+          - metric: RUN_DURATION_SECONDS
+            op: GREATER_THAN
+            value: 3600
+      email_notifications:
+        on_failure: ${var.notification_emails}
+        on_duration_warning_threshold_exceeded: ${var.notification_emails}
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
+
+      # pause_status comes from the target presets (paused in dev and test, active in prod).
+      schedule:
+        quartz_cron_expression: "0 0 5 * * ?"
+        timezone_id: ${var.timezone}
+
+      tasks:
+        - task_key: ingest
+          environment_key: default
+          # Transient source errors: retry twice, five minutes apart, also after a timeout.
+          max_retries: 2
+          min_retry_interval_millis: 300000
+          retry_on_timeout: true
+          timeout_seconds: 1800
+          spark_python_task:
+            python_file: ../src/example_task.py
+            parameters: ["--run-date", "{{job.parameters.run_date}}", "--catalog", "{{job.parameters.catalog}}"]
+
+        - task_key: transform
+          depends_on:
+            - task_key: ingest
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.example_triggered.id}
+
+        - task_key: publish
+          depends_on:
+            - task_key: transform
+          run_if: ALL_SUCCESS
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/example_query.sql
+            parameters:
+              catalog: ${var.catalog}
+              silver_schema: ${var.silver_schema}
+              gold_schema: ${var.gold_schema}

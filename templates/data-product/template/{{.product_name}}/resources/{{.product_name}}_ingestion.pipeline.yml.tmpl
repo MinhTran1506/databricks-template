@@ -1,0 +1,34 @@
+# Lakeflow Connect INGESTION pipeline: applies the changes staged by the gateway to bronze streaming
+# tables (serverless). Started by the product job; no code, tables are declared here.
+resources:
+  pipelines:
+    {{.product_name}}_ingestion:
+      name: ${var.domain}_${var.product}_ingestion
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.bronze_schema}
+      ingestion_definition:
+        ingestion_gateway_id: ${resources.pipelines.{{.product_name}}_gateway.id}
+        table_configuration:
+          # Bronze mirrors the source (latest row per key). Keep history with SCD_TYPE_2 only if
+          # silver cannot rebuild it.
+          scd_type: SCD_TYPE_1
+        objects:
+          - table:
+              source_catalog: ${var.source_database}
+              source_schema: ${var.source_schema}
+              source_table: ${var.source_table}
+              destination_catalog: ${var.catalog}
+              destination_schema: ${var.bronze_schema}
+          # More tables: add `- table:` entries, or a whole schema with `- schema:` (see
+          # bundles/_shared/resource-library/resources/lakeflow_connect_ingestion.pipeline.yml).
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_ingestion_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure

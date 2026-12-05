@@ -1,0 +1,110 @@
+{
+  "datasets": [
+    {
+      "name": "ds_by_day",
+      "displayName": "{{.product_name}} per day",
+      "queryLines": [
+        "SELECT day, records, distinct_keys ",
+        "FROM {{.product_name}}_by_day ",
+        "WHERE day >= current_date() - INTERVAL 90 DAYS"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## {{.domain}} / {{.product_name}}\n",
+                "\n",
+                "Records loaded per day of `{{.date_column}}` (gold `{{.product_name}}_by_day`), last 90 days. Owner: {{.owner_group}}."
+              ]
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 6, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "records-total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_by_day",
+                  "fields": [
+                    {"name": "sum(records)", "expression": "SUM(`records`)"},
+                    {"name": "daily(day)", "expression": "DATE_TRUNC(\"DAY\", `day`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {"fieldName": "sum(records)", "displayName": "Records", "format": {"type": "number", "abbreviation": "compact"}},
+                "period": {"fieldName": "daily(day)"}
+              },
+              "frame": {"showTitle": true, "title": "Records, last 90 days"}
+            }
+          },
+          "position": {"x": 0, "y": 2, "width": 2, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "records-trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_by_day",
+                  "fields": [
+                    {"name": "daily(day)", "expression": "DATE_TRUNC(\"DAY\", `day`)"},
+                    {"name": "sum(records)", "expression": "SUM(`records`)"},
+                    {"name": "sum(distinct_keys)", "expression": "SUM(`distinct_keys`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {"fieldName": "daily(day)", "scale": {"type": "temporal"}, "displayName": "Day"},
+                "y": {
+                  "scale": {"type": "quantitative"},
+                  "fields": [
+                    {"fieldName": "sum(records)", "displayName": "Records"},
+                    {"fieldName": "sum(distinct_keys)", "displayName": "Distinct {{.key_column}}"}
+                  ]
+                }
+              },
+              "frame": {"showTitle": true, "title": "Records per day"}
+            }
+          },
+          "position": {"x": 2, "y": 2, "width": 4, "height": 6}
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {"light": "#FCFCFC", "dark": "#1F272D"},
+      "widgetBackgroundColor": {"light": "#FFFFFF", "dark": "#11171C"},
+      "widgetBorderColor": {"light": "#FFFFFF", "dark": "#11171C"},
+      "fontColor": {"light": "#11171C", "dark": "#E8ECF0"},
+      "selectionColor": {"light": "#2272B4", "dark": "#8ACAFF"},
+      "visualizationColors": ["#2272B4", "#3BA272", "#F2A93B", "#D64545", "#8C8C8C", "#7A5AB8", "#1D9BB2"],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}

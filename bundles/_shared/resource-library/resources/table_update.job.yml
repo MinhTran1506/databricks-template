@@ -1,0 +1,27 @@
+# Table-update trigger: run when upstream Unity Catalog tables change (event-driven chaining across
+# products without one big job). ANY_UPDATED (used here) starts a run when any listed table changes;
+# ALL_UPDATED waits until every listed table has changed.
+resources:
+  jobs:
+    example_table_update:
+      name: ${var.product}_table_update
+      description: Refreshes the gold aggregate whenever the silver table changes.
+      trigger:
+        table_update:
+          table_names:
+            - ${var.catalog}.${var.silver_schema}.example_orders
+          condition: ANY_UPDATED
+          min_time_between_triggers_seconds: 600
+          wait_after_last_change_seconds: 60
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: refresh_gold
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/example_query.sql
+            parameters:
+              catalog: ${var.catalog}
+              silver_schema: ${var.silver_schema}
+              gold_schema: ${var.gold_schema}

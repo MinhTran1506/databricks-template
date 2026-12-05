@@ -1,0 +1,35 @@
+# condition_task + run_job_task: branch on a parameter and reuse another job instead of copying
+# its tasks. The branch not taken is reported as "Excluded", not as a failure.
+resources:
+  jobs:
+    example_condition_and_run_job:
+      name: ${var.product}_condition_and_run_job
+      description: Full refresh on request, otherwise the regular incremental job.
+      parameters:
+        - name: full_refresh
+          default: "false"
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: is_full_refresh
+          condition_task:
+            op: EQUAL_TO # string comparison
+            left: "{{job.parameters.full_refresh}}"
+            right: "true"
+
+        - task_key: full_refresh_pipeline
+          depends_on:
+            - task_key: is_full_refresh
+              outcome: "true"
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.example_triggered.id}
+            full_refresh: true
+
+        - task_key: incremental
+          depends_on:
+            - task_key: is_full_refresh
+              outcome: "false"
+          run_job_task:
+            job_id: ${resources.jobs.example_multi_task_dag.id}
+            job_parameters:
+              run_date: "{{job.start_time.iso_date}}"

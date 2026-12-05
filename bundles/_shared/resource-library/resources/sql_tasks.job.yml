@@ -1,0 +1,38 @@
+# SQL-centric job: a SQL file, then refresh a dashboard, then evaluate an alert. (A dashboard task can
+# also e-mail a snapshot: add `subscription: {subscribers: [...]}` to dashboard_task.)
+# Runs entirely on the serverless SQL warehouse; no Python environment needed.
+resources:
+  jobs:
+    example_sql_tasks:
+      name: ${var.product}_sql_tasks
+      description: Builds the daily aggregate, refreshes the dashboard and checks the alert.
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      schedule:
+        quartz_cron_expression: "0 30 6 * * ?"
+        timezone_id: ${var.timezone}
+      tasks:
+        - task_key: aggregate
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/example_query.sql
+            parameters:
+              catalog: ${var.catalog}
+              silver_schema: ${var.silver_schema}
+              gold_schema: ${var.gold_schema}
+
+        - task_key: refresh_dashboard
+          depends_on:
+            - task_key: aggregate
+          dashboard_task:
+            dashboard_id: ${resources.dashboards.example_dashboard.id}
+            warehouse_id: ${var.warehouse_id}
+
+        # [PUBLIC PREVIEW] alert task (SQL alerts v2): evaluates the alert as part of the job.
+        - task_key: check_alert
+          depends_on:
+            - task_key: aggregate
+          alert_task:
+            alert_id: ${resources.alerts.example_alert.id}
+            warehouse_id: ${var.warehouse_id}

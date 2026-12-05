@@ -1,0 +1,56 @@
+# Creates (or replaces) the observability views. Views hold no data, so a run costs seconds of
+# warehouse time. It runs daily so a dropped or edited view repairs itself, and CI runs it after
+# every deploy (`databricks bundle run observability_views`).
+#
+# One task per view: a broken view fails alone and the others are still refreshed.
+resources:
+  jobs:
+    observability_views:
+      name: ${var.product}_views
+      description: Creates the platform observability views over Unity Catalog system tables.
+      max_concurrent_runs: 1
+      timeout_seconds: 1800
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      schedule:
+        quartz_cron_expression: "0 0 5 * * ?"
+        timezone_id: ${var.timezone}
+      tasks:
+        - task_key: v_cost_daily
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_cost_daily.sql
+            parameters: &view_location
+              catalog: ${var.catalog}
+              schema: ${var.observability_schema}
+        - task_key: v_untagged_cost
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_untagged_cost.sql
+            parameters: *view_location
+        - task_key: v_job_runs
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_job_runs.sql
+            parameters: *view_location
+        - task_key: v_job_failures
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_job_failures.sql
+            parameters: *view_location
+        - task_key: v_pipeline_updates
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_pipeline_updates.sql
+            parameters: *view_location
+        - task_key: v_warehouse_query_stats
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_warehouse_query_stats.sql
+            parameters: *view_location

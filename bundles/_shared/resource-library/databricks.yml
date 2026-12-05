@@ -1,0 +1,84 @@
+# Resource library: copy-ready, commented resource snippets.
+#
+# This folder is a bundle ONLY so that CI validates every snippet against the current CLI schema
+# (`bundle validate --strict` for dev/test/prod). It is never deployed: copy the snippet you need
+# into your product's resources/ folder, rename the `example_` key and adjust it.
+
+bundle:
+  name: resource-library
+  databricks_cli_version: ">= 1.30.0, < 2.0.0"
+  engine: direct
+
+include:
+  - resources/*.yml
+  - ../../_shared/targets.yml
+  - ../../_shared/variables.yml
+  - ../../_shared/permissions.yml
+
+variables:
+  domain:
+    default: platform
+  product:
+    default: resource_library
+  cost_center:
+    default: CC-0000 # example value; products set their own
+  data_classification:
+    default: internal
+  notification_emails:
+    default: []
+  owner_group:
+    default: grp-dbx-platform-admins
+  engineers_group:
+    default: grp-dbx-data-engineers
+
+  # Snippet-specific variables (copy them together with the snippet that uses them).
+  example_connection_name:
+    description: Unity Catalog connection created by Terraform layer 30 (`connections` map).
+    default: ${bundle.target}_erp_sqlserver
+  job_classic_policy_id:
+    description: Cluster policy for classic job clusters (Terraform layer 30 `cluster_policies`).
+    lookup:
+      cluster_policy: job-classic
+  gateway_policy_id:
+    description: Cluster policy for Lakeflow Connect ingestion gateways.
+    lookup:
+      cluster_policy: lakeflow-connect-gateway
+  bronze_erp_schema:
+    description: Bronze schema of the example source "erp" (Terraform creates bronze_<source>).
+    default: bronze_erp
+  alert_destination_id:
+    description: >-
+      Notification destination (email list, Microsoft Teams, webhook to the ITSM tool) created by a
+      workspace admin: Settings > Notifications > Notification destinations. <<FILL_ME>>
+    default: "<<FILL_ME>>"
+
+targets:
+  # Personal schemas: in dev, every developer writes to their own copies of the schemas instead of
+  # the shared ones. Declared under targets.dev.resources, they exist only in dev, are created by the
+  # first `bundle deploy` (development mode names them dev_<user>_<product>_<layer>; the product
+  # keeps bundles of one domain apart) and removed by `bundle destroy`. The schema variables point at them, so resources never hard-code the prefix.
+  # Engineers have CREATE_SCHEMA on dev catalogs (layer 30 engineer_access = "write").
+  dev:
+    resources:
+      schemas:
+        dev_bronze_erp:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_bronze_erp
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_silver:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_silver
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_gold:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_gold
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_ops:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_ops
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+    variables:
+      bronze_erp_schema: ${resources.schemas.dev_bronze_erp.name}
+      silver_schema: ${resources.schemas.dev_silver.name}
+      gold_schema: ${resources.schemas.dev_gold.name}
+      ops_schema: ${resources.schemas.dev_ops.name}

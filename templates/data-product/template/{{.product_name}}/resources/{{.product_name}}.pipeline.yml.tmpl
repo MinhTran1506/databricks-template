@@ -1,0 +1,52 @@
+# Lakeflow Spark Declarative Pipeline of the product, on serverless compute.
+{{- if eq .ingestion_pattern "autoloader"}}
+# bronze_{{.source_system}}.{{.product_name}} (Auto Loader, append-only) -> silver.{{.product_name}} (latest version per key)
+{{- else if eq .ingestion_pattern "lakeflow-connect"}}
+# bronze_{{.source_system}}.<source table> (Lakeflow Connect) -> silver.{{.product_name}} (cleansed)
+{{- else}}
+# <source table> -> silver.{{.product_name}} (cleansed)
+{{- end}}
+# -> gold.{{.product_name}}_by_day. Triggered by resources/{{.product_name}}.job.yml; every update processes only
+# new data (streaming tables) or refreshes incrementally (materialized views).
+resources:
+  pipelines:
+    {{.product_name}}_pipeline:
+      name: ${var.domain}_${var.product}
+      serverless: true
+      # Default catalog and schema for unqualified table names; bronze and gold are qualified in code.
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      # src/ is on sys.path, so the pipeline imports {{.product_name}}_lib; only files under
+      # transformations/ are pipeline code.
+      root_path: ../src
+      libraries:
+        - glob:
+            include: ../src/pipeline/transformations/**
+      # Read in code with spark.conf.get(...): one definition for every environment.
+      configuration:
+        key_column: {{.key_column}}
+        date_column: {{.date_column}}
+        gold_schema: ${var.gold_schema}
+{{- if eq .ingestion_pattern "autoloader"}}
+        sequence_column: {{.sequence_column}}
+        bronze_schema: ${var.bronze_schema}
+        landing_path: ${var.landing_path}
+        source_format: ${var.source_format}
+{{- else if eq .ingestion_pattern "lakeflow-connect"}}
+        source_table: ${var.bronze_schema}.${var.source_table}
+{{- else}}
+        source_table: ${var.source_table}
+{{- end}}
+      # Event log as a table: expectations, lineage and update history become queryable.
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_pipeline_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

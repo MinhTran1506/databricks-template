@@ -1,0 +1,19 @@
+# AI/BI dashboard over the gold table. Edit it in the UI of your dev deployment, then copy the
+# definition back:
+#   databricks bundle generate dashboard --resource orders_dashboard --force
+resources:
+  dashboards:
+    orders_dashboard:
+      display_name: ${var.domain} ${var.product}
+      file_path: ../src/dashboards/orders.lvdash.json
+      # <env>-adhoc, not <env>-etl: viewers run the queries, and analysts may use only adhoc/bi.
+      warehouse_id: ${var.dashboard_warehouse_id}
+      # Bare table names in the queries resolve against this environment's gold schema.
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${var.gold_schema}
+      # Viewers query with their own Unity Catalog permissions (analysts: SELECT on gold, layer 30).
+      embed_credentials: false
+      # Added to the bundle-wide permissions (_shared/permissions.yml).
+      permissions:
+        - level: CAN_VIEW
+          group_name: ${var.consumers_group}

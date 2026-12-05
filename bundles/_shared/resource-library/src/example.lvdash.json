@@ -1,0 +1,58 @@
+{
+  "datasets": [
+    {
+      "name": "ds_daily_orders",
+      "displayName": "Daily orders",
+      "queryLines": [
+        "SELECT order_date, orders ",
+        "FROM example_daily_orders ",
+        "ORDER BY order_date"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {"lines": ["## Example dashboard\n", "\n", "Daily orders loaded by the example pipeline."]}
+          },
+          "position": {"x": 0, "y": 0, "width": 12, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "orders-trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_orders",
+                  "fields": [
+                    {"name": "order_date", "expression": "`order_date`"},
+                    {"name": "sum(orders)", "expression": "SUM(`orders`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {"fieldName": "order_date", "scale": {"type": "temporal"}, "displayName": "Date"},
+                "y": {"fieldName": "sum(orders)", "scale": {"type": "quantitative"}, "displayName": "Orders"}
+              },
+              "frame": {"showTitle": true, "title": "Orders per day"}
+            }
+          },
+          "position": {"x": 0, "y": 2, "width": 12, "height": 6}
+        }
+      ]
+    }
+  ]
+}

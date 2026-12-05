@@ -1,0 +1,27 @@
+# Classic job cluster: ONLY for workloads serverless cannot run (R, Scala/RDD APIs, GPU, custom
+# Spark configs, init scripts). The cluster policy from Terraform fixes node types, tags and
+# runtime; the tag classic_compute_reason is mandatory (CI conformance check).
+resources:
+  jobs:
+    example_classic_fallback:
+      name: ${var.product}_classic_fallback
+      description: Example of a job that needs classic compute.
+      tags:
+        classic_compute_reason: "example: uses an R package not available on serverless"
+      job_clusters:
+        - job_cluster_key: classic
+          new_cluster:
+            policy_id: ${var.job_classic_policy_id}
+            apply_policy_default_values: true # spark_version auto:latest-lts, autotermination, tags
+            data_security_mode: DATA_SECURITY_MODE_DEDICATED # Unity Catalog, runs as the job's run_as identity
+            node_type_id: Standard_D4ds_v5
+            autoscale:
+              min_workers: 1
+              max_workers: 4
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: run
+          job_cluster_key: classic
+          spark_python_task:
+            python_file: ../src/example_task.py

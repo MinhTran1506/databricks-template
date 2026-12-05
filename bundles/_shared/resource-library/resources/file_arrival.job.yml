@@ -1,0 +1,20 @@
+# File-arrival trigger: start when new files land in a landing volume, instead of polling on a
+# schedule. Scales to large folders because Terraform enables file events on the landing external
+# location. The trigger's pause status follows the target presets.
+resources:
+  jobs:
+    example_file_arrival:
+      name: ${var.product}_file_arrival
+      description: Loads new landing files as they arrive.
+      trigger:
+        file_arrival:
+          url: ${var.landing_root}/example_source/ # a volume folder; the trailing slash matters
+          # Batch bursts of files into one run.
+          min_time_between_triggers_seconds: 300
+          wait_after_last_change_seconds: 120
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: load
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.example_triggered.id}

@@ -1,0 +1,18 @@
+# Continuous (always-on) streaming: wrap the pipeline in a continuous job. The pipeline-level
+# `continuous` flag is deprecated; the job adds restarts, performance mode and notifications.
+# The job's pause status follows the target presets (paused in dev and test).
+resources:
+  jobs:
+    example_continuous_pipeline:
+      name: ${var.product}_continuous_pipeline
+      description: Keeps the streaming pipeline running.
+      continuous:
+        task_retry_mode: ON_FAILURE
+      max_concurrent_runs: 1 # a continuous job has exactly one active run
+      performance_target: ${var.performance_target}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: stream
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.example_streaming.id}

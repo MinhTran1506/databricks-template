@@ -1,0 +1,17 @@
+{
+  "domain": "sales",
+  "product_name": "orders",
+  "source_system": "crm",
+  "owner_group": "grp-dbx-sales-owners",
+  "engineers_group": "grp-dbx-sales-engineers",
+  "consumers_group": "grp-dbx-sales-analysts",
+  "cost_center": "CC-1234",
+  "data_classification": "confidential",
+  "ingestion_pattern": "autoloader",
+  "source_format": "json",
+  "connection_name": "erp_sqlserver",
+  "key_column": "order_id",
+  "date_column": "order_date",
+  "sequence_column": "updated_at",
+  "include_dashboard": "yes"
+}

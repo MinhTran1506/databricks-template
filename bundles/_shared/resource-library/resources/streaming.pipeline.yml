@@ -1,0 +1,21 @@
+# Streaming pipeline run by the continuous job in continuous_pipeline.job.yml. Same definition as a
+# triggered pipeline: whether it runs continuously is decided by the job that starts it.
+resources:
+  pipelines:
+    example_streaming:
+      name: ${var.product}_streaming
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      root_path: ../src/example_streaming
+      libraries:
+        - glob:
+            include: ../src/example_streaming/transformations/**
+      configuration:
+        landing_path: ${var.landing_root}/example_events
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_streaming_event_log
+      budget_policy_id: ${var.budget_policy_id}

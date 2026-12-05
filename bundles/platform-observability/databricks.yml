@@ -1,0 +1,63 @@
+# Platform observability: cost, job, pipeline and SQL warehouse health from Unity Catalog system
+# tables, published as views in <env>_platform.observability, a dashboard and alerts.
+#
+# Owned by the platform team. System tables cover every workspace of the account (billing tables are
+# global; job, pipeline and query tables cover the workspaces of this region), so
+# the prod deployment is the one people use; dev and test exist to change it safely.
+
+bundle:
+  name: platform-observability
+  databricks_cli_version: ">= 1.30.0, < 2.0.0"
+  engine: direct
+
+include:
+  - resources/*.yml
+  - ../_shared/targets.yml
+  - ../_shared/variables.yml
+  - ../_shared/permissions.yml
+
+variables:
+  domain:
+    default: platform
+  product:
+    default: observability
+  cost_center:
+    default: CC-0000 # <<FILL_ME>> platform team cost center
+  data_classification:
+    default: confidential # cost and usage data of every team
+  notification_emails:
+    default:
+      - platform-oncall@example.com # <<FILL_ME>> platform on-call distribution list
+  owner_group:
+    default: grp-dbx-platform-admins
+  engineers_group:
+    default: grp-dbx-data-engineers # layer 30 domains.platform.engineers_group
+
+  observability_schema:
+    description: Schema of the views (layer 30 domains.platform.extra_schemas.observability).
+    default: observability
+  alert_destination_id:
+    description: >-
+      Notification destination of the platform on-call channel (email list, Microsoft Teams or ITSM
+      webhook), created by a workspace admin: Settings > Notifications. <<FILL_ME>>
+    default: "<<FILL_ME>>"
+  daily_cost_threshold:
+    description: Alert when yesterday's list-price cost (USD, all workspaces) exceeds this. <<FILL_ME>>
+    default: 1000
+  untagged_cost_threshold:
+    description: Alert when yesterday's cost without cost_center/domain/product tags (USD) exceeds this.
+    default: 50
+
+targets:
+  # Personal schema in dev (see bundles/README.md "Personal dev schemas"). Developing this bundle
+  # needs SELECT on the system schemas (layer 30 system_table_readers), because views run with their
+  # owner's privileges: the developer in dev, the run service principal in test and prod.
+  dev:
+    resources:
+      schemas:
+        dev_observability:
+          catalog_name: ${var.catalog}
+          name: observability
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+    variables:
+      observability_schema: ${resources.schemas.dev_observability.name}

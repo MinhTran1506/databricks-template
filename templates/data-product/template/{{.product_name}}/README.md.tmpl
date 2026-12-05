@@ -1,0 +1,64 @@
+# {{.domain}} / {{.product_name}}
+
+Data product generated from `templates/data-product`.
+
+| | |
+|---|---|
+| Owner | `{{.owner_group}}` |
+| Engineers | `{{.engineers_group}}` |
+| Consumers | `{{.consumers_group}}` |
+| Cost center | `{{.cost_center}}` |
+| Classification | `{{.data_classification}}` |
+| Source | `{{.source_system}}` ({{.ingestion_pattern}}) |
+
+## Data flow
+
+| Layer | Table | Built by |
+|---|---|---|
+{{- if eq .ingestion_pattern "autoloader"}}
+| landing | `/Volumes/<env>_{{.domain}}/landing/{{.source_system}}/{{.product_name}}/` ({{.source_format}} files) | ADF / the source system |
+| bronze | `<env>_{{.domain}}.bronze_{{.source_system}}.{{.product_name}}` | `src/pipeline/transformations/bronze.py` (Auto Loader, append-only) |
+| silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `silver.py` (AUTO CDC, latest row per `{{.key_column}}` by `{{.sequence_column}}`) |
+{{- else if eq .ingestion_pattern "lakeflow-connect"}}
+| source | `<source_database>.<source_schema>.<source_table>` via connection `<env>_{{.connection_name}}` | the source database |
+| bronze | `<env>_{{.domain}}.bronze_{{.source_system}}.<source_table>` | `resources/{{.product_name}}_gateway.pipeline.yml` + `{{.product_name}}_ingestion.pipeline.yml` (Lakeflow Connect) |
+| silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `silver.py` (materialized view) |
+{{- else}}
+| source | `source_table` variable (an existing table) | another product or tool |
+| silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `silver.py` (materialized view) |
+{{- end}}
+| gold | `<env>_{{.domain}}.gold.{{.product_name}}_by_day` | `gold.py` (materialized view) |
+
+Business logic is in `src/{{.product_name}}_lib/transformations.py` (pure DataFrame functions); the
+pipeline files only declare tables. In dev every table goes to your personal schemas
+(`dev_<user>_{{.product_name}}_silver` etc.), created and removed by the bundle.
+
+## Before the first deploy
+
+- The domain `{{.domain}}` exists in Terraform layer 30, with `{{.source_system}}` in its `sources`.
+- Replace every `<<FILL_ME>>` in `databricks.yml`: `grep -rn "<<FILL_ME>>" .`
+- Optional: set `budget_policy_id` per target (layer 20 output `usage_policy_ids`).
+- Variables that `bundles/_shared/variables.yml` gives a default (for example `timezone`,
+  `performance_target`) are changed under `targets.<target>.variables`, not under the top-level
+  `variables:` of this file (an included default wins there; see `bundles/README.md`).
+{{- if eq .ingestion_pattern "lakeflow-connect"}}
+- The connection `<env>_{{.connection_name}}` exists (layer 30 `connections`). Change tracking or CDC
+  is enabled on the source tables, as the Lakeflow Connect SQL Server documentation describes.
+- The gateway runs continuously on classic compute in prod only. In dev and test it is deployed
+  with `continuous` off (those targets pause triggers): start it with
+  `databricks pipelines start-update <gateway id>` before testing ingestion, and stop it afterwards.
+{{- end}}
+- Add `CODEOWNERS.snippet` to `.github/CODEOWNERS` and `ci-paths.snippet` to the CI path filters,
+  then delete both snippet files.
+
+## Develop
+
+```bash
+uv run --group dev pytest                 # unit tests on local Spark (Java 17 or 21)
+databricks bundle validate --strict       # dev; -t test / -t prod check the other targets
+databricks bundle deploy
+databricks bundle run {{.product_name}}_job
+databricks bundle destroy                 # removes your dev copy, including the personal schemas
+```
+
+Test and prod are deployed by CI only (see `bundles/README.md`).

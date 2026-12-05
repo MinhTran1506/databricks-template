@@ -1,0 +1,41 @@
+# Who may see, run and change what a bundle deploys (jobs, pipelines, dashboards, alerts and the
+# bundle's workspace folder). Permission levels: CAN_VIEW, CAN_RUN, CAN_MANAGE.
+#
+# Data access is NOT granted here: Unity Catalog grants come from Terraform layer 30 (and from
+# `grants:` on bundle-managed volumes). These permissions only control the workspace objects.
+
+targets:
+  dev:
+    permissions:
+      - level: CAN_MANAGE
+        group_name: ${var.platform_admins_group}
+      # Team mates can look at each other's dev deployments, not change or run them: a dev job runs
+      # as the engineer who deployed it (the owner, who keeps full control), so CAN_MANAGE or
+      # CAN_RUN for the group would let anyone run code with a colleague's identity and data access.
+      - level: CAN_VIEW
+        group_name: ${var.engineers_group}
+
+  test:
+    permissions:
+      - level: CAN_MANAGE
+        group_name: ${var.platform_admins_group}
+      # CI deploys as the deploy SP; listing it keeps its access explicit after the first deploy.
+      - level: CAN_MANAGE
+        service_principal_name: ${var.deploy_service_principal}
+      - level: CAN_VIEW
+        service_principal_name: ${var.run_as_service_principal}
+      # Engineers rerun and repair integration-test runs, but change them only through Git.
+      - level: CAN_RUN
+        group_name: ${var.engineers_group}
+
+  prod:
+    permissions:
+      - level: CAN_MANAGE
+        group_name: ${var.platform_admins_group}
+      - level: CAN_MANAGE
+        service_principal_name: ${var.deploy_service_principal}
+      - level: CAN_VIEW
+        service_principal_name: ${var.run_as_service_principal}
+      # Read-only in production; reruns go through the platform team or CI.
+      - level: CAN_VIEW
+        group_name: ${var.engineers_group}

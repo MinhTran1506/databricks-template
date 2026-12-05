@@ -1,0 +1,14 @@
+# Platform overview: cost (trend, by domain, untagged) and reliability (job failures, pipeline
+# health, SQL warehouse load). Queries use bare view names; dataset_catalog / dataset_schema point
+# them at this environment's views.
+resources:
+  dashboards:
+    platform_overview:
+      display_name: Platform overview (${bundle.target})
+      file_path: ../src/dashboards/platform_overview.lvdash.json
+      warehouse_id: ${var.dashboard_warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${var.observability_schema}
+      # Viewers query with their own permissions: they need SELECT on the observability views
+      # (layer 30 grants on the platform catalog), never on the system tables themselves.
+      embed_credentials: false

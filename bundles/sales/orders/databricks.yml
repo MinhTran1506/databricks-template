@@ -1,0 +1,79 @@
+# Data product sales.orders, generated from templates/data-product.
+#
+# Targets, identities, tags and permissions come from bundles/_shared (never copy them here); this
+# file holds only what is specific to the product. Values marked <<FILL_ME>> must be set before the
+# first deploy to test/prod.
+
+bundle:
+  name: sales_orders
+  databricks_cli_version: ">= 1.30.0, < 2.0.0"
+  engine: direct
+
+include:
+  - resources/*.yml
+  - ../../_shared/targets.yml
+  - ../../_shared/variables.yml
+  - ../../_shared/permissions.yml
+
+variables:
+  domain:
+    default: sales
+  product:
+    default: orders
+  cost_center:
+    default: CC-1234
+  data_classification:
+    default: confidential
+  owner_group:
+    default: grp-dbx-sales-owners
+  engineers_group:
+    default: grp-dbx-sales-engineers
+  consumers_group:
+    description: Entra ID group that reads the product (dashboard CAN_VIEW; gold SELECT comes from layer 30).
+    default: grp-dbx-sales-analysts
+  notification_emails:
+    default:
+      - sales-data-alerts@example.com # <<FILL_ME>> distribution list notified on failures
+
+  # Optional cost attribution for serverless usage: set per target to the usage policy of this
+  # domain (Terraform layer 20 output usage_policy_ids), e.g. targets.prod.variables.budget_policy_id.
+
+  bronze_schema:
+    description: Bronze schema of the source (Terraform layer 30 creates bronze_<source>).
+    default: bronze_crm
+  landing_path:
+    description: Landing folder of the source files (written by ADF or the source system, read-only here).
+    default: ${var.landing_root}/crm/orders
+  source_format:
+    description: Auto Loader format of the landing files.
+    default: json
+
+targets:
+  # Personal schemas in dev (bundles/README.md "Personal dev schemas"): development mode creates
+  # them as dev_<user>_<product>_<layer>; the schema variables point at them. The product in the name
+  # keeps two products of one domain (one catalog) from claiming the same schema. Test and prod use
+  # the shared schemas created by Terraform.
+  dev:
+    resources:
+      schemas:
+        dev_bronze:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_bronze_crm
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_silver:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_silver
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_gold:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_gold
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_ops:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_ops
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+    variables:
+      bronze_schema: ${resources.schemas.dev_bronze.name}
+      silver_schema: ${resources.schemas.dev_silver.name}
+      gold_schema: ${resources.schemas.dev_gold.name}
+      ops_schema: ${resources.schemas.dev_ops.name}

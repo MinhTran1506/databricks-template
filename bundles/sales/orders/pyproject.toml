@@ -1,0 +1,23 @@
+# Local development of sales.orders: unit tests of src/orders_lib on local Spark.
+# The bundle itself does not build this project; the pipeline imports the library from src/.
+#   uv run --group dev pytest
+[project]
+name = "sales-orders"
+version = "0.1.0"
+requires-python = ">=3.12" # serverless environment 6 runs Python 3.12
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    # Local Spark for tests (needs Java 17 or 21). Databricks serverless runs a newer, compatible Spark.
+    "pyspark>=4.0,<5",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"] # orders_lib is first-party

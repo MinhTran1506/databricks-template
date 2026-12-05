@@ -1,0 +1,104 @@
+# Convention variables shared by every bundle (included as ../../_shared/*.yml or ../_shared/*.yml).
+#
+# A bundle sets its own values in its databricks.yml (`variables: domain: {default: sales}`); the
+# environment-wide values (hosts, service principals) live in targets.yml. Variables without a
+# default are required: `bundle validate` fails until the bundle sets them.
+#
+# Precedence rule (verified with CLI 1.30): when a variable has a default HERE, a bundle's own
+# top-level `variables.<name>.default` does NOT replace it (the included default wins, silently).
+# So every variable a product is expected to set has no default here, and the defaulted ones below
+# are changed only per target (`targets.<t>.variables.<name>`), on the resource itself, or with
+# --var / BUNDLE_VAR_<name>. tests/bundles checks that resolved tags equal the product's answers.
+#
+# Names follow Terraform layer 30 (infra/layers/30-databricks-workspace): catalog <env>_<domain>,
+# schemas bronze_<source>, silver, gold, ops, landing volumes /Volumes/<catalog>/landing/<source>,
+# SQL warehouses <env>-etl and <env>-adhoc.
+
+variables:
+  # --- Identity of the bundle ------------------------------------------------------------------
+  domain:
+    description: Domain code (matches a key of `domains` in layer 30); selects the catalog <target>_<domain>.
+  product:
+    description: Data product name in snake_case; prefixes table, job and pipeline names.
+  cost_center:
+    description: Cost center charged for this product's compute (tag cost_center). <<FILL_ME>> per product.
+  data_classification:
+    description: Highest classification of the data the product handles (public, internal, confidential, restricted).
+  owner_group:
+    description: Entra ID group accountable for the product (tag owner, CODEOWNERS).
+  engineers_group:
+    description: Entra ID group that builds the product (bundle permissions; layer 30 domain engineers_group).
+
+  # --- Unity Catalog locations -------------------------------------------------------------------
+  catalog:
+    description: Domain catalog created by Terraform.
+    default: ${bundle.target}_${var.domain}
+  platform_catalog:
+    description: Platform catalog (observability, reconciliation).
+    default: ${bundle.target}_platform
+  # Schemas in test/prod are Terraform's. In dev each bundle declares personal copies under
+  # targets.dev.resources.schemas (development mode names them dev_<user>_<product>_<layer>) and
+  # points these variables at them: `silver_schema: ${resources.schemas.dev_silver.name}` (see the template).
+  silver_schema:
+    description: Cleansed, conformed tables.
+    default: silver
+  gold_schema:
+    description: Business-level data products.
+    default: gold
+  ops_schema:
+    description: Pipeline event logs and run audit tables.
+    default: ops
+  landing_root:
+    description: >-
+      Landing volumes (read-only for products; written by ADF/file drops). Not prefixed in dev:
+      developers read the shared dev landing data.
+    default: /Volumes/${var.catalog}/landing
+
+  # --- Compute ---------------------------------------------------------------------------------
+  warehouse_id:
+    description: Serverless SQL warehouse for SQL tasks and alerts (layer 30 creates <env>-etl, engineers only).
+    lookup:
+      warehouse: ${bundle.target}-etl
+  dashboard_warehouse_id:
+    description: >-
+      Warehouse for interactive dashboard queries (layer 30 creates <env>-adhoc; analysts have
+      CAN_USE). Dashboards run as the viewer (embed_credentials false), so it must be one they can use.
+    lookup:
+      warehouse: ${bundle.target}-adhoc
+  serverless_environment_version:
+    description: >-
+      Serverless environment version for jobs (6 = Python 3.12, Databricks Connect 19, supported until
+      2029-09). Upgrade deliberately: test the bundle on the new version in dev first.
+    default: "6"
+  performance_target:
+    description: >-
+      Serverless job performance mode. STANDARD (lower cost, slower start) for scheduled batch;
+      override with PERFORMANCE_OPTIMIZED for latency-sensitive jobs.
+    default: STANDARD
+  budget_policy_id:
+    description: >-
+      [PUBLIC PREVIEW] Serverless usage policy ID (layer 20 output usage_policy_ids) that stamps cost
+      tags on serverless usage. Empty = the workspace default policy, if any.
+    default: ""
+
+  # --- Operations --------------------------------------------------------------------------------
+  notification_emails:
+    description: Addresses notified when a job fails (distribution lists, not personal mailboxes). Set per bundle.
+    type: complex
+  alert_pause_status:
+    description: SQL alert schedules (development mode does not pause alerts, so targets set this).
+    default: UNPAUSED
+  timezone:
+    description: Time zone of schedules (Java/IANA ID). <<FILL_ME>> e.g. Europe/Amsterdam.
+    default: UTC
+
+  # --- Environment-wide (set per target in targets.yml) -----------------------------------------
+  run_as_service_principal:
+    description: Application ID of the environment's run SP (layer 30 output bundle_settings.run_as_service_principal).
+    default: ""
+  deploy_service_principal:
+    description: Application ID of the environment's deploy SP used by CI (layer 30 bundle_settings.deploy_service_principal).
+    default: ""
+  platform_admins_group:
+    description: Platform team group (CAN_MANAGE on every deployed resource). <<FILL_ME>>
+    default: grp-dbx-platform-admins

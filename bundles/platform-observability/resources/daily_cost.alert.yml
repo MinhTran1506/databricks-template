@@ -1,0 +1,28 @@
+# Yesterday's total list-price cost above a budget line: catches runaway workloads within a day
+# instead of at month end. List price, not your negotiated price (see v_cost_daily).
+resources:
+  alerts:
+    daily_cost:
+      display_name: "Platform: daily cost above threshold (${bundle.target})"
+      warehouse_id: ${var.warehouse_id}
+      query_text: |
+        SELECT coalesce(sum(list_cost), 0) AS daily_cost
+        FROM ${var.catalog}.${var.observability_schema}.v_cost_daily
+        WHERE usage_date = current_date() - INTERVAL 1 DAY
+      evaluation:
+        comparison_operator: GREATER_THAN
+        source:
+          name: daily_cost
+          display: daily_cost
+        threshold:
+          value:
+            double_value: ${var.daily_cost_threshold}
+        empty_result_state: UNKNOWN
+        notification:
+          notify_on_ok: false
+          subscriptions:
+            - destination_id: ${var.alert_destination_id}
+      schedule:
+        quartz_cron_schedule: "0 0 14 * * ?"
+        timezone_id: ${var.timezone}
+        pause_status: ${var.alert_pause_status}

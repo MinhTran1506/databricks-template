@@ -1,0 +1,138 @@
+{
+  "welcome_message": "Data product bundle. Answers become the product's conventions (catalog <env>_<domain>, schemas bronze_<source>, silver, gold, tags, permissions); see templates/data-product/README.md.",
+  "min_databricks_cli_version": "v1.30.0",
+  "properties": {
+    "domain": {
+      "type": "string",
+      "order": 1,
+      "description": "Domain code (a key of `domains` in Terraform layer 30; the catalog is <env>_<domain>)",
+      "default": "sales",
+      "pattern": "^[a-z][a-z0-9_]{1,30}$",
+      "pattern_match_failure_message": "Use lower-case letters, digits and underscores, starting with a letter."
+    },
+    "product_name": {
+      "type": "string",
+      "order": 2,
+      "description": "Data product name in snake_case (folder, table and job names)",
+      "default": "orders",
+      "pattern": "^[a-z][a-z0-9_]{1,40}$",
+      "pattern_match_failure_message": "Use lower-case letters, digits and underscores, starting with a letter."
+    },
+    "source_system": {
+      "type": "string",
+      "order": 3,
+      "description": "Source system code (one of the domain's `sources` in layer 30; bronze schema bronze_<source>)",
+      "default": "crm",
+      "pattern": "^[a-z][a-z0-9_]{1,30}$",
+      "pattern_match_failure_message": "Use lower-case letters, digits and underscores, starting with a letter."
+    },
+    "owner_group": {
+      "type": "string",
+      "order": 4,
+      "description": "Entra ID group accountable for the product (tag owner, CODEOWNERS)",
+      "default": "grp-dbx-sales-owners",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._@-]*$",
+      "pattern_match_failure_message": "Use the group's name without spaces (letters, digits, . _ @ -); it is written unquoted into YAML and CODEOWNERS."
+    },
+    "engineers_group": {
+      "type": "string",
+      "order": 5,
+      "description": "Entra ID group that builds the product (layer 30 domains.<domain>.engineers_group)",
+      "default": "grp-dbx-sales-engineers",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._@-]*$",
+      "pattern_match_failure_message": "Use the group's name without spaces (letters, digits, . _ @ -); it is written unquoted into YAML and CODEOWNERS."
+    },
+    "consumers_group": {
+      "type": "string",
+      "order": 6,
+      "description": "Entra ID group that reads the product (CAN_VIEW on the dashboard; layer 30 domains.<domain>.analysts_group)",
+      "default": "grp-dbx-{{.domain}}-analysts",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._@-]*$",
+      "pattern_match_failure_message": "Use the group's name without spaces (letters, digits, . _ @ -); it is written unquoted into YAML and CODEOWNERS."
+    },
+    "cost_center": {
+      "type": "string",
+      "order": 7,
+      "description": "Cost center charged for the product's compute (tag cost_center)",
+      "default": "CC-0000",
+      "pattern": "^\\S+$",
+      "pattern_match_failure_message": "Enter the cost center code without spaces."
+    },
+    "data_classification": {
+      "type": "string",
+      "order": 8,
+      "description": "Highest classification of the data the product handles",
+      "default": "internal",
+      "enum": ["public", "internal", "confidential", "restricted"]
+    },
+    "ingestion_pattern": {
+      "type": "string",
+      "order": 9,
+      "description": "How data arrives: autoloader (files in the landing volume), lakeflow-connect (a database through a Unity Catalog connection) or none (an existing table)",
+      "default": "autoloader",
+      "enum": ["autoloader", "lakeflow-connect", "none"]
+    },
+    "source_format": {
+      "type": "string",
+      "order": 10,
+      "description": "Format of the landing files",
+      "default": "json",
+      "enum": ["json", "csv", "parquet"],
+      "skip_prompt_if": {
+        "properties": {
+          "ingestion_pattern": {"enum": ["lakeflow-connect", "none"]}
+        }
+      }
+    },
+    "connection_name": {
+      "type": "string",
+      "order": 11,
+      "description": "Unity Catalog connection of the source database, without the <env>_ prefix (layer 30 `connections`)",
+      "default": "erp_sqlserver",
+      "pattern": "^[a-z][a-z0-9_]{1,60}$",
+      "pattern_match_failure_message": "Use lower-case letters, digits and underscores, starting with a letter.",
+      "skip_prompt_if": {
+        "properties": {
+          "ingestion_pattern": {"enum": ["autoloader", "none"]}
+        }
+      }
+    },
+    "key_column": {
+      "type": "string",
+      "order": 12,
+      "description": "Business key of one record (silver keeps the latest version per key)",
+      "default": "id",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "pattern_match_failure_message": "Use the snake_case column name."
+    },
+    "date_column": {
+      "type": "string",
+      "order": 13,
+      "description": "Date or timestamp column the gold table aggregates by",
+      "default": "created_at",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "pattern_match_failure_message": "Use the snake_case column name."
+    },
+    "sequence_column": {
+      "type": "string",
+      "order": 14,
+      "description": "Column that orders versions of one key at the source (a last-modified timestamp or version number); silver keeps the highest",
+      "default": "updated_at",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "pattern_match_failure_message": "Use the snake_case column name.",
+      "skip_prompt_if": {
+        "properties": {
+          "ingestion_pattern": {"enum": ["lakeflow-connect", "none"]}
+        }
+      }
+    },
+    "include_dashboard": {
+      "type": "string",
+      "order": 15,
+      "description": "Add an AI/BI dashboard over the gold table",
+      "default": "yes",
+      "enum": ["yes", "no"]
+    }
+  },
+  "success_message": "Created bundles/{{.domain}}/{{.product_name}}. Next: read its README.md, fill the <<FILL_ME>> values, run `databricks bundle validate --strict` and add CODEOWNERS.snippet / ci-paths.snippet to the repository files."
+}

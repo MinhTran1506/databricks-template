@@ -1,0 +1,60 @@
+"""Silver: {{.product_name}} cleansed and conformed, one row per {{.key_column}}.
+{{- if eq .ingestion_pattern "autoloader"}}
+
+AUTO CDC keeps the latest version of each key from the append-only bronze stream (SCD type 1).
+Versions are ordered by the source's own `{{.sequence_column}}` (then by the landing file's
+modification time), never by load time: a late or replayed older file cannot overwrite a newer
+version. Rows whose `{{.sequence_column}}` is NULL are dropped (they cannot be ordered).
+{{- else}}
+
+A materialized view over the source table: serverless refreshes it incrementally where it can.
+{{- end}}
+"""
+
+from pyspark import pipelines as dp
+{{- if eq .ingestion_pattern "autoloader"}}
+from pyspark.sql import functions as F
+{{- end}}
+
+from {{.product_name}}_lib.transformations import standardize_columns
+
+KEY_COLUMN = spark.conf.get("key_column")  # noqa: F821
+{{- if eq .ingestion_pattern "autoloader"}}
+BRONZE_SCHEMA = spark.conf.get("bronze_schema")  # noqa: F821
+SEQUENCE_COLUMN = spark.conf.get("sequence_column")  # noqa: F821
+
+
+@dp.temporary_view(name="{{.product_name}}_changes")
+def changes():
+    """Bronze rows with standardized columns: the input of the AUTO CDC flow."""
+    rows = standardize_columns(spark.readStream.table(f"{BRONZE_SCHEMA}.{{.product_name}}"))  # noqa: F821
+    return rows.where(F.col(SEQUENCE_COLUMN).isNotNull())
+
+
+dp.create_streaming_table(
+    name="{{.product_name}}",
+    comment="{{.product_name}}: latest version per {{.key_column}}, cleansed (silver).",
+    expect_all_or_drop={"has_key": f"{KEY_COLUMN} IS NOT NULL"},
+    # Automatic liquid clustering: Databricks picks and adapts the clustering keys to the queries.
+    cluster_by_auto=True,
+)
+
+dp.create_auto_cdc_flow(
+    target="{{.product_name}}",
+    source="{{.product_name}}_changes",
+    keys=[KEY_COLUMN],
+    sequence_by=F.struct(SEQUENCE_COLUMN, "_source_file_modified_at"),
+    stored_as_scd_type=1,
+)
+{{- else}}
+SOURCE_TABLE = spark.conf.get("source_table")  # noqa: F821
+
+
+@dp.materialized_view(
+    name="{{.product_name}}",
+    comment="{{.product_name}}: one row per {{.key_column}}, cleansed (silver).",
+)
+@dp.expect_or_drop("has_key", f"{KEY_COLUMN} IS NOT NULL")
+def silver():
+    return standardize_columns(spark.read.table(SOURCE_TABLE))  # noqa: F821
+{{- end}}

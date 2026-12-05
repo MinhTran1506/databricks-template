@@ -1,0 +1,35 @@
+# Lakeflow Connect, database sources (SQL Server shown): the ingestion GATEWAY reads the source's
+# change tracking / CDC continuously and stages changes in a volume. It runs on classic compute in
+# the workspace VNet (it must reach the database privately).
+# The Unity Catalog connection (host, credentials from Key Vault) is created by Terraform layer 30.
+# Continuous in prod only. In dev and test the CLI deploys it with `continuous` off: both targets
+# pause triggers (development mode / presets.trigger_pause_status PAUSED), and that preset also
+# switches off `continuous` (checked with `bundle plan`). To test ingestion there, start the gateway,
+# run the ingestion pipeline, then stop it again (it holds classic compute while it runs):
+#   databricks pipelines start-update <gateway pipeline id>    (`bundle summary` shows the id)
+#   databricks pipelines stop <gateway pipeline id>
+resources:
+  pipelines:
+    example_gateway:
+      name: ${var.product}_gateway
+      # Gateways must run continuously (Lakeflow Connect docs). The schema marks this field deprecated
+      # for ordinary pipelines, which a continuous job replaces; gateways still use it.
+      # (Off in dev and test, see above.)
+      continuous: true
+      catalog: ${var.catalog}
+      schema: ${var.ops_schema}
+      gateway_definition:
+        connection_name: ${var.example_connection_name}
+        gateway_storage_catalog: ${var.catalog}
+        gateway_storage_schema: ${var.ops_schema}
+        gateway_storage_name: ${var.product}_gateway_staging
+      clusters:
+        # Policy from Terraform: node types sized for the gateway, cost tags fixed.
+        - label: default
+          policy_id: ${var.gateway_policy_id}
+          apply_policy_default_values: true
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure

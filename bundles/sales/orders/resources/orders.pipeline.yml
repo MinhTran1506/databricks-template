@@ -1,0 +1,40 @@
+# Lakeflow Spark Declarative Pipeline of the product, on serverless compute.
+# bronze_crm.orders (Auto Loader, append-only) -> silver.orders (latest version per key)
+# -> gold.orders_by_day. Triggered by resources/orders.job.yml; every update processes only
+# new data (streaming tables) or refreshes incrementally (materialized views).
+resources:
+  pipelines:
+    orders_pipeline:
+      name: ${var.domain}_${var.product}
+      serverless: true
+      # Default catalog and schema for unqualified table names; bronze and gold are qualified in code.
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      # src/ is on sys.path, so the pipeline imports orders_lib; only files under
+      # transformations/ are pipeline code.
+      root_path: ../src
+      libraries:
+        - glob:
+            include: ../src/pipeline/transformations/**
+      # Read in code with spark.conf.get(...): one definition for every environment.
+      configuration:
+        key_column: order_id
+        date_column: order_date
+        gold_schema: ${var.gold_schema}
+        sequence_column: updated_at
+        bronze_schema: ${var.bronze_schema}
+        landing_path: ${var.landing_path}
+        source_format: ${var.source_format}
+      # Event log as a table: expectations, lineage and update history become queryable.
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_pipeline_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure
