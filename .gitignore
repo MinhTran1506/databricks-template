@@ -1,0 +1,57 @@
+# --- Terraform ---
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfplan
+tfplan*
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# Local, uncommitted variable files (committed env tfvars live in infra/envs/)
+*.auto.tfvars
+*.local.tfvars
+
+# --- Databricks bundles ---
+.databricks/
+.bundle/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# --- Docs ---
+site/
+
+# --- Editors / OS ---
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# --- Secrets (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+
+# Child-module lock files are not committed (roots pin providers)
+infra/modules/**/.terraform.lock.hcl

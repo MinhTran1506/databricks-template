@@ -1,0 +1,10 @@
+# Checkov configuration for infra/. Every skip below is a deliberate, documented decision;
+# see docs/reference/security-exceptions.md (Phase 7). Add new skips only with a justification.
+framework:
+  - terraform
+directory:
+  - infra
+download-external-modules: false
+quiet: true
+compact: true
+skip-check: []
