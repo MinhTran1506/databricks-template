@@ -1,0 +1,32 @@
+{
+    "name": "tr_hybrid_0630",
+    "properties": {
+        "type": "ScheduleTrigger",
+        "runtimeState": "Started",
+        "pipelines": [
+            {
+                "pipelineReference": {
+                    "referenceName": "pl_hybrid_run_databricks_job",
+                    "type": "PipelineReference"
+                },
+                "parameters": {}
+            }
+        ],
+        "typeProperties": {
+            "recurrence": {
+                "frequency": "Day",
+                "interval": 1,
+                "startTime": "2026-01-01T06:30:00",
+                "timeZone": "W. Europe Standard Time",
+                "schedule": {
+                    "hours": [
+                        6
+                    ],
+                    "minutes": [
+                        30
+                    ]
+                }
+            }
+        }
+    }
+}

@@ -30,6 +30,9 @@ capitalisation_policy = upper
 extended_capitalisation_policy = upper
 [sqlfluff:rules:capitalisation.identifiers]
 extended_capitalisation_policy = lower
+# Collation and error condition names are written as the Databricks documentation writes them;
+# sqlfluff reads them as identifiers.
+ignore_words = UTF8_LCASE, UTF8_BINARY, UNICODE_CI_RTRIM, USER_RAISED_EXCEPTION
 [sqlfluff:rules:convention.terminator]
 multiline_newline = false
 [sqlfluff:rules:layout.long_lines]

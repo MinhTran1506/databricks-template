@@ -1,0 +1,29 @@
+{
+    "name": "pl_hybrid_run_databricks_job",
+    "properties": {
+        "description": "Hybrid phase: ADF keeps the schedule and runs the migrated Databricks job by ID.",
+        "folder": {
+            "name": "hybrid"
+        },
+        "activities": [
+            {
+                "name": "RunMigratedJob",
+                "type": "DatabricksJob",
+                "dependsOn": [],
+                "linkedServiceName": {
+                    "referenceName": "ls_databricks_jobs",
+                    "type": "LinkedServiceReference"
+                },
+                "typeProperties": {
+                    "jobId": "<<FILL_ME>>",
+                    "jobParameters": {
+                        "run_date": {
+                            "value": "@formatDateTime(pipeline().TriggerTime, 'yyyy-MM-dd')",
+                            "type": "Expression"
+                        }
+                    }
+                }
+            }
+        ]
+    }
+}

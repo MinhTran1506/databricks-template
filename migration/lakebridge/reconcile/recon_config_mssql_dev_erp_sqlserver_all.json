@@ -1,0 +1,41 @@
+{
+    "version": 2,
+    "tables": [
+        {
+            "source_name": "order_lines",
+            "target_name": "order_lines",
+            "join_columns": ["order_id", "line_no"],
+            "drop_columns": ["etl_batch_id"],
+            "column_mapping": [
+                {"source_name": "qty", "target_name": "quantity"}
+            ],
+            "transformations": [
+                {
+                    "column_name": "product_code",
+                    "source": "COALESCE(RTRIM(product_code), '_null_recon_')",
+                    "target": "coalesce(rtrim(product_code), '_null_recon_')"
+                }
+            ],
+            "column_thresholds": [
+                {"column_name": "net_amount", "lower_bound": "-0.01", "upper_bound": "0.01", "type": "decimal"}
+            ],
+            "table_thresholds": [
+                {"lower_bound": "0%", "upper_bound": "0.1%", "model": "mismatch"}
+            ],
+            "filters": {
+                "source": "order_date >= '2026-01-01'",
+                "target": "order_date >= '2026-01-01'"
+            },
+            "aggregates": [
+                {"type": "SUM", "agg_columns": ["net_amount"], "group_by_columns": ["order_date"]},
+                {"type": "COUNT", "agg_columns": ["order_id"], "group_by_columns": ["order_date"]}
+            ]
+        },
+        {
+            "source_name": "customers",
+            "target_name": "customers",
+            "join_columns": ["customer_id"],
+            "select_columns": ["customer_id", "customer_name", "country_code", "credit_limit"]
+        }
+    ]
+}

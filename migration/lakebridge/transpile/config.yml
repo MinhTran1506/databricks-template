@@ -1,0 +1,36 @@
+# Lakebridge transpile configuration (TranspileConfig, file version 3; Lakebridge v0.16).
+#
+# `databricks labs lakebridge install-transpile` asks these questions and writes the answers to
+# config.yml in the Lakebridge installation folder of your workspace user
+# (/Workspace/Users/<you>/.lakebridge/). Keep this copy in the repository so every engineer
+# converts with the same settings; the flags of `databricks labs lakebridge transpile` override any
+# value (see ../README.md). Paths are absolute paths on the machine that runs the CLI.
+version: 3
+
+# The transpiler plugin's own config.yml, installed by install-transpile; it decides the transpiler:
+#   ~/.databricks/labs/remorph-transpilers/databricks-morph-plugin/lib/config.yml  (Morpheus,
+#     AST-based, recommended for Synapse SQL)
+#   ~/.databricks/labs/remorph-transpilers/bladebridge/lib/config.yml  (BladeBridge, pattern-based)
+transpiler_config_path: <<FILL_ME>>
+
+# synapse = Synapse dedicated SQL pools; mssql for SQL Server and Azure SQL code.
+source_dialect: synapse
+
+# Folder of exported .sql files (one object per file: scripts/export or SSMS "Generate Scripts").
+input_source: <<FILL_ME>>
+
+# Converted files are written here, with the same relative paths.
+output_folder: <<FILL_ME>>
+
+# Errors per file (unparsed or untranslated statements): the review list of the conversion.
+error_file_path: <<FILL_ME>>
+
+# Validation compiles every converted statement on Databricks against catalog_name.schema_name
+# (it creates nothing). Keep it on; point it at a dev catalog and a scratch schema you own.
+skip_validation: false
+catalog_name: <<FILL_ME>>
+schema_name: <<FILL_ME>>
+
+# [EXPERIMENTAL] Switch, the LLM-based converter, runs as its own command (llm-transpile); this
+# transpile run does not use it.
+include_llm: false

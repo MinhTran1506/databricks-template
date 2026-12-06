@@ -1,0 +1,28 @@
+{
+    "name": "tr_sales_tumbling",
+    "properties": {
+        "type": "TumblingWindowTrigger",
+        "runtimeState": "Started",
+        "pipeline": {
+            "pipelineReference": {
+                "referenceName": "pl_sales_backfill",
+                "type": "PipelineReference"
+            },
+            "parameters": {
+                "window_start": "@trigger().outputs.windowStartTime",
+                "window_end": "@trigger().outputs.windowEndTime"
+            }
+        },
+        "typeProperties": {
+            "frequency": "Hour",
+            "interval": 24,
+            "startTime": "2026-01-01T00:00:00Z",
+            "delay": "02:00:00",
+            "maxConcurrency": 2,
+            "retryPolicy": {
+                "count": 2,
+                "intervalInSeconds": 900
+            }
+        }
+    }
+}

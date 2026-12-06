@@ -3,3 +3,7 @@
 # templater (sqlfluff accepts a templater only from the working directory):
 #   cd src/dbt && uv run sqlfluff lint .
 dbt/
+# T-SQL (Synapse) files of the migration toolkit: tests/contract/test_migration_assets.py parses them
+# with the tsql dialect; only their converted databricks.sql siblings are linted here.
+migration/synapse/examples/*/synapse.sql
+migration/synapse/scripts/

@@ -1,0 +1,39 @@
+{
+    "name": "pl_sales_backfill",
+    "properties": {
+        "description": "Rebuilds the daily sales summary for one day-long window (tumbling window trigger, re-runnable) with the procedure of Synapse example 05.",
+        "parameters": {
+            "window_start": {
+                "type": "string"
+            },
+            "window_end": {
+                "type": "string"
+            }
+        },
+        "folder": {
+            "name": "transformation"
+        },
+        "activities": [
+            {
+                "name": "RebuildWindow",
+                "type": "Script",
+                "dependsOn": [],
+                "linkedServiceName": {
+                    "referenceName": "ls_synapse_dw",
+                    "type": "LinkedServiceReference"
+                },
+                "typeProperties": {
+                    "scripts": [
+                        {
+                            "type": "NonQuery",
+                            "text": {
+                                "value": "EXEC dw.usp_load_daily_sales @load_date = '@{formatDateTime(pipeline().parameters.window_start, 'yyyy-MM-dd')}'",
+                                "type": "Expression"
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+}

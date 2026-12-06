@@ -1,0 +1,51 @@
+{
+    "name": "pl_copy_one_table",
+    "properties": {
+        "description": "Full copy of one ERP table (child of pl_metadata_driven_copy).",
+        "parameters": {
+            "schema_name": {
+                "type": "string"
+            },
+            "table_name": {
+                "type": "string"
+            }
+        },
+        "folder": {
+            "name": "ingestion"
+        },
+        "activities": [
+            {
+                "name": "CopyTable",
+                "type": "Copy",
+                "dependsOn": [],
+                "typeProperties": {
+                    "source": {
+                        "type": "SqlServerSource"
+                    },
+                    "sink": {
+                        "type": "ParquetSink"
+                    }
+                },
+                "inputs": [
+                    {
+                        "referenceName": "ds_sqlserver_table",
+                        "type": "DatasetReference",
+                        "parameters": {
+                            "schema_name": "@pipeline().parameters.schema_name",
+                            "table_name": "@pipeline().parameters.table_name"
+                        }
+                    }
+                ],
+                "outputs": [
+                    {
+                        "referenceName": "ds_staging_parquet",
+                        "type": "DatasetReference",
+                        "parameters": {
+                            "folder": "@pipeline().parameters.table_name"
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+}

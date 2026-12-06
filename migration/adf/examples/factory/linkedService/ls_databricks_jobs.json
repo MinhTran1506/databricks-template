@@ -1,0 +1,11 @@
+{
+    "name": "ls_databricks_jobs",
+    "properties": {
+        "type": "AzureDatabricks",
+        "typeProperties": {
+            "domain": "https://adb-<<FILL_ME>>.azuredatabricks.net",
+            "authentication": "MSI",
+            "workspaceResourceId": "<<FILL_ME>>"
+        }
+    }
+}

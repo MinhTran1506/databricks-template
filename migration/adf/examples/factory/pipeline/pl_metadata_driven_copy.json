@@ -1,0 +1,65 @@
+{
+    "name": "pl_metadata_driven_copy",
+    "properties": {
+        "description": "Copies every table listed in the control table, one child pipeline run per table.",
+        "folder": {
+            "name": "ingestion"
+        },
+        "activities": [
+            {
+                "name": "LookupTableList",
+                "type": "Lookup",
+                "dependsOn": [],
+                "typeProperties": {
+                    "source": {
+                        "type": "SqlDWSource",
+                        "sqlReaderQuery": "SELECT schema_name, table_name FROM etl.load_control WHERE enabled = 1"
+                    },
+                    "dataset": {
+                        "referenceName": "ds_control_table",
+                        "type": "DatasetReference"
+                    },
+                    "firstRowOnly": false
+                }
+            },
+            {
+                "name": "ForEachTable",
+                "type": "ForEach",
+                "dependsOn": [
+                    {
+                        "activity": "LookupTableList",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "items": {
+                        "value": "@activity('LookupTableList').output.value",
+                        "type": "Expression"
+                    },
+                    "isSequential": false,
+                    "batchCount": 4,
+                    "activities": [
+                        {
+                            "name": "CopyOneTable",
+                            "type": "ExecutePipeline",
+                            "dependsOn": [],
+                            "typeProperties": {
+                                "pipeline": {
+                                    "referenceName": "pl_copy_one_table",
+                                    "type": "PipelineReference"
+                                },
+                                "waitOnCompletion": true,
+                                "parameters": {
+                                    "schema_name": "@item().schema_name",
+                                    "table_name": "@item().table_name"
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+}

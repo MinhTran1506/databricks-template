@@ -1,0 +1,7 @@
+{
+    "name": "ir_selfhosted",
+    "properties": {
+        "type": "SelfHosted",
+        "description": "Self-hosted IR in the on-premises network (ERP database)."
+    }
+}

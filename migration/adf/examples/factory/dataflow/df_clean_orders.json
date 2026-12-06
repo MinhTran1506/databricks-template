@@ -1,0 +1,44 @@
+{
+    "name": "df_clean_orders",
+    "properties": {
+        "type": "MappingDataFlow",
+        "typeProperties": {
+            "sources": [
+                {
+                    "dataset": {
+                        "referenceName": "ds_orders_raw",
+                        "type": "DatasetReference"
+                    },
+                    "name": "ordersRaw"
+                }
+            ],
+            "sinks": [
+                {
+                    "dataset": {
+                        "referenceName": "ds_orders_clean",
+                        "type": "DatasetReference"
+                    },
+                    "name": "ordersClean"
+                }
+            ],
+            "transformations": [
+                {
+                    "name": "typeColumns"
+                },
+                {
+                    "name": "latestPerOrder"
+                },
+                {
+                    "name": "keepLatest"
+                }
+            ],
+            "scriptLines": [
+                "source(allowSchemaDrift: true, validateSchema: false) ~> ordersRaw",
+                "ordersRaw derive(order_date = toDate(order_date, 'yyyy-MM-dd'), quantity = toInteger(quantity)) ~> typeColumns",
+                "typeColumns window(over(order_id), desc(updated_at, true), rn = rowNumber()) ~> latestPerOrder",
+                "latestPerOrder filter(rn == 1) ~> keepLatest",
+                "keepLatest sink(allowSchemaDrift: true, validateSchema: false) ~> ordersClean"
+            ]
+        }
+    }
+}
