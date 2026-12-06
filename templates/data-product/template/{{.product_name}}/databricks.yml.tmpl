@@ -14,6 +14,29 @@ include:
   - ../../_shared/targets.yml
   - ../../_shared/variables.yml
   - ../../_shared/permissions.yml
+{{- if eq .ingestion_pattern "jdbc"}}
+
+# The extract task runs the shared job script src/jobs/jdbc_incremental_extract.py; `.` keeps this
+# bundle's own files (the bundle root is no longer synced by default once paths are listed).
+sync:
+  paths:
+    - ../../../src/jobs
+    - .
+{{- end}}
+{{- if or (eq .ingestion_pattern "jdbc") (eq .ingestion_pattern "rest") (eq .ingestion_pattern "metadata-driven")}}
+
+# The shared library (src/dataplatform), built with uv on every deploy (development mode gives each
+# build a unique version, so a rebuilt wheel is reinstalled). The {{if eq .ingestion_pattern "jdbc"}}extract task{{else}}pipeline{{end}} installs it from the
+# bundle's artifact path.
+# `--out-dir dist`: the library is a member of the repository's uv workspace, where a plain `uv build`
+# writes to the workspace root; the installs read <path>/dist. `--clear` removes wheels of earlier
+# versions, which `dist/*.whl` would also match (two versions of one package fail to install).
+artifacts:
+  dataplatform:
+    type: whl
+    build: uv build --wheel --clear --out-dir dist
+    path: ../../../src/dataplatform
+{{- end}}
 
 variables:
   domain:
@@ -43,13 +66,42 @@ variables:
     description: Bronze schema of the source (Terraform layer 30 creates bronze_<source>).
     default: bronze_{{.source_system}}
 {{- end}}
-{{- if eq .ingestion_pattern "autoloader"}}
+{{- if or (eq .ingestion_pattern "autoloader") (eq .ingestion_pattern "metadata-driven")}}
   landing_path:
     description: Landing folder of the source files (written by ADF or the source system, read-only here).
     default: ${var.landing_root}/{{.source_system}}/{{.product_name}}
+{{- end}}
+{{- if eq .ingestion_pattern "autoloader"}}
   source_format:
     description: Auto Loader format of the landing files.
     default: {{.source_format}}
+{{- end}}
+{{- if eq .ingestion_pattern "jdbc"}}
+  jdbc_url:
+    description: JDBC URL of the source database, without credentials (user and password come from the secret scope).
+    default: "jdbc:sqlserver://<<FILL_ME>>.database.windows.net:1433;database=<<FILL_ME>>;encrypt=true;trustServerCertificate=false"
+  source_table:
+    description: Table on the source database (schema.table) extracted to bronze.
+    default: dbo.{{.product_name}} # <<FILL_ME>> source table
+  watermark_column:
+    description: >-
+      Source column the extract's watermark follows (a last-modified timestamp), spelled as in the
+      database. Silver orders versions by its snake_case form, {{.sequence_column}}.
+    default: {{.sequence_column}} # <<FILL_ME>> as the database spells it
+  job_classic_policy_id:
+    description: Cluster policy for classic job clusters (layer 30 `cluster_policies`).
+    lookup:
+      cluster_policy: job-classic
+{{- end}}
+{{- if eq .ingestion_pattern "rest"}}
+  api_base_url:
+    description: Base URL of the {{.source_system}} REST API.
+    default: https://<<FILL_ME>>/api/v1
+{{- end}}
+{{- if or (eq .ingestion_pattern "jdbc") (eq .ingestion_pattern "rest")}}
+  secret_scope:
+    description: Key Vault-backed secret scope of the environment (layer 30 `secret_scope`, same name everywhere).
+    default: keyvault
 {{- end}}
 {{- if eq .ingestion_pattern "lakeflow-connect"}}
   connection_name:

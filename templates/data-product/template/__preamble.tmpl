@@ -4,8 +4,18 @@
 
 {{skip "__preamble"}}
 
-{{if ne .ingestion_pattern "autoloader"}}
+{{/* bronze.py: the pipeline loads bronze itself (Auto Loader, or the REST data source). jdbc
+     bronze is written by the extract job, lakeflow-connect bronze by the ingestion pipeline. */}}
+{{if not (or (eq .ingestion_pattern "autoloader") (eq .ingestion_pattern "rest"))}}
   {{skip "{{.product_name}}/src/pipeline/transformations/bronze.py"}}
+{{end}}
+
+{{/* metadata-driven: sources.py declares bronze and silver from config/, so no silver.py. */}}
+{{if eq .ingestion_pattern "metadata-driven"}}
+  {{skip "{{.product_name}}/src/pipeline/transformations/silver.py"}}
+{{else}}
+  {{skip "{{.product_name}}/src/pipeline/transformations/sources.py"}}
+  {{skip "{{.product_name}}/config"}}
 {{end}}
 
 {{if ne .ingestion_pattern "lakeflow-connect"}}
@@ -16,4 +26,9 @@
 {{if ne .include_dashboard "yes"}}
   {{skip "{{.product_name}}/resources/{{.product_name}}.dashboard.yml"}}
   {{skip "{{.product_name}}/src/dashboards"}}
+{{end}}
+
+{{if ne .include_dbt "yes"}}
+  {{skip "{{.product_name}}/resources/{{.product_name}}_dbt.job.yml"}}
+  {{skip "{{.product_name}}/src/dbt"}}
 {{end}}

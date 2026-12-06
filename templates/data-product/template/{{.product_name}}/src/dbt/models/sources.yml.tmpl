@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  # The gold materialized view(s) of the {{.product_name}} pipeline. They live in the schema the dbt
+  # task builds in (the gold schema; a personal schema in dev), so the source follows the target.
+  - name: gold
+    schema: "{{"{{"}} target.schema }}"
+    description: Gold tables of the {{.domain}}_{{.product_name}} pipeline.
+    tables:
+      - name: {{.product_name}}_by_day
+        description: Records and distinct {{.key_column}} values per day of {{.date_column}}.

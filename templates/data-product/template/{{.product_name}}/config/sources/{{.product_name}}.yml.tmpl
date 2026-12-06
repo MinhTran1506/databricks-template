@@ -1,0 +1,22 @@
+# Source definition (schema: src/config/schemas/source.schema.json). The file name must equal
+# `name`, which is also the silver table's name. Add sources as more files in this folder, each with
+# its own folder next to this one: <source>/{{.product_name}}/<name>. The job watches the parent
+# folder (variable landing_path), and Auto Loader also reads subfolders, so one definition's folder
+# must never contain another's.
+name: {{.product_name}}
+description: {{.product_name}} records from {{.source_system}}. # <<FILL_ME>> what one record is
+source_system: {{.source_system}}
+format: {{.source_format}}
+path: {{.source_system}}/{{.product_name}}/{{.product_name}} # below the domain's landing volume (pipeline setting landing_root)
+{{- if eq .source_format "csv"}}
+options:
+  delimiter: "," # <<FILL_ME>> the export's separator
+{{- end}}
+# Types of the columns the keys and the change order depend on; other columns are inferred. Hints
+# apply to the columns as the files name them, before silver renames them to snake_case. <<FILL_ME>>
+schema_hints: {{.key_column}} STRING, {{.sequence_column}} TIMESTAMP
+schema_evolution_mode: addNewColumns
+keys: [{{.key_column}}]
+sequence_by: {{.sequence_column}}
+scd_type: 1 # 2 keeps every version (__START_AT / __END_AT)
+rule_set: {{.product_name}}

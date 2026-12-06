@@ -122,6 +122,10 @@ ID_REFERENCE = re.compile(r"\$\{resources\.[a-z_]+\.[A-Za-z0-9_]+\.id\}")
 # Fields naming a schema the bundle writes to (pipeline configuration keys like gold_schema too);
 # source_schema is a schema of the source database, not of Unity Catalog.
 NOT_WRITTEN = {"source_schema"}
+# Script arguments that name schemas to search, per job: the DQ collector looks for event logs in
+# every schema named ops or ending in _ops (personal dev schemas), and writes only to --schema.
+SEARCHED = {("dq_collector", "ops_schema")}
+SCHEMA_ARGUMENT = re.compile(r"--(?P<name>(?:[a-z]+-)*schema)=(?P<value>.*)")
 DEV_PREFIX = "dev_dev_user_"  # development mode prefix for the fake workspace's current user
 
 
@@ -149,9 +153,15 @@ def personal_schema_violations(resolved_plan: dict) -> list[str]:
         for path, value in _leaves(entry.get("new_state", {}).get("value", {}), key):
             if isinstance(value, str) and "${" in value and not ID_REFERENCE.fullmatch(value):
                 problems.append(f"unresolved reference at {path}: {value}")
-            leaf = path.rsplit(".", 1)[-1]
+            leaf, schema = path.rsplit(".", 1)[-1], value
+            # Jobs hand schemas to scripts as `--<x>-schema=<name>` strings (spark_python_task).
+            argument = SCHEMA_ARGUMENT.fullmatch(value) if isinstance(value, str) else None
+            if argument:
+                leaf, schema = argument["name"].replace("-", "_"), argument["value"]
+                if (key.removeprefix("resources.jobs."), leaf) in SEARCHED:
+                    continue
             names_schema = leaf in ("schema", "schema_name") or leaf.endswith("_schema")
-            if names_schema and leaf not in NOT_WRITTEN and value not in personal:
+            if names_schema and leaf not in NOT_WRITTEN and schema not in personal:
                 problems.append(f"{path} = {value} is not a personal dev schema")
     return problems
 

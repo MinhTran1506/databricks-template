@@ -27,7 +27,7 @@ pipeline files only declare tables. In dev every table goes to your personal sch
 ## Before the first deploy
 
 - The domain `sales` exists in Terraform layer 30, with `crm` in its `sources`.
-- Replace every `<<FILL_ME>>` in `databricks.yml`: `grep -rn "<<FILL_ME>>" .`
+- Replace every `<<FILL_ME>>`: `grep -rn "<<FILL_ME>>" .`
 - Optional: set `budget_policy_id` per target (layer 20 output `usage_policy_ids`).
 - Variables that `bundles/_shared/variables.yml` gives a default (for example `timezone`,
   `performance_target`) are changed under `targets.<target>.variables`, not under the top-level

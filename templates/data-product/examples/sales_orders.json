@@ -13,5 +13,6 @@
   "key_column": "order_id",
   "date_column": "order_date",
   "sequence_column": "updated_at",
-  "include_dashboard": "yes"
+  "include_dashboard": "yes",
+  "include_dbt": "no"
 }

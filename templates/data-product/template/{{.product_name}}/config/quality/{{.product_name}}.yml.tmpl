@@ -1,0 +1,12 @@
+# Expectation rule set of {{.product_name}} (schema: src/config/schemas/rule_set.schema.json).
+# drop: the row is removed and counted; warn: kept and counted; fail: the update stops.
+# Results appear on the platform dashboard's Data quality page (bundles/platform-observability).
+name: {{.product_name}}
+description: Data quality rules of {{.product_name}} from {{.source_system}}.
+rules:
+  - name: has_key
+    constraint: {{.key_column}} IS NOT NULL
+    action: drop
+    description: The business key; rows without it cannot be matched to earlier versions.
+# No rule for {{.sequence_column}}: the generator leaves rows without it out of silver before the
+# expectations run (they cannot be ordered), so a rule on it would never fail.

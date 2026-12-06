@@ -1,0 +1,11 @@
+-- Monthly {{.product_name}} figures, on top of the gold table the pipeline publishes: the kind of
+-- reporting model a team that already writes dbt keeps in dbt. Rows without a day (gold counts them
+-- under day NULL) are left out: they belong to no month.
+SELECT
+    trunc(day, 'MM') AS month_start,
+    sum(records) AS records,
+    max(distinct_keys) AS busiest_day_distinct_keys,
+    count(*) AS days_with_records
+FROM {{"{{"}} source('gold', '{{.product_name}}_by_day') }}
+WHERE day IS NOT NULL
+GROUP BY trunc(day, 'MM')
