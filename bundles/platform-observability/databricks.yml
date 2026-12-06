@@ -16,6 +16,24 @@ include:
   - ../_shared/variables.yml
   - ../_shared/permissions.yml
 
+# The DQ collector (src/jobs/dq_collector.py) is a shared job script and uses the shared library;
+# `.` keeps this bundle's own files (the bundle root is no longer synced once paths are listed).
+sync:
+  paths:
+    - ../../src/jobs
+    - .
+
+# The shared library, built with uv on every deploy; the collector installs it from the bundle's
+# artifact path (environment dependency `../../../src/dataplatform/dist/*.whl`).
+# `--out-dir dist`: the library is a member of the repository's uv workspace, where a plain `uv build`
+# writes to the workspace root; the installs read <path>/dist. `--clear` removes wheels of earlier
+# versions, which `dist/*.whl` would also match (two versions of one package fail to install).
+artifacts:
+  dataplatform:
+    type: whl
+    build: uv build --wheel --clear --out-dir dist
+    path: ../../src/dataplatform
+
 variables:
   domain:
     default: platform

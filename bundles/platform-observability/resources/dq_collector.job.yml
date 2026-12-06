@@ -1,0 +1,61 @@
+# Pipeline data quality across the platform: collects the expectation results of every published
+# event log into dq_expectation_results (src/jobs/dq_collector.py), then (re)creates the views the
+# dashboard's Data quality page reads.
+#   collect -> v_dq_update_results -> v_dq_failing_expectations
+#
+# The views live in this job, not in observability_views: they read the results table, which
+# exists only once collect has run. Hourly: triggered pipelines report at the end of each update,
+# so results reach the dashboard within about an hour.
+resources:
+  jobs:
+    dq_collector:
+      name: ${var.product}_dq_collector
+      description: Collects pipeline expectation results from every product's event log and creates the DQ views.
+      max_concurrent_runs: 1 # two runs would read the same windows; the MERGE would skip the repeats, but why pay twice
+      timeout_seconds: 3600
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              - ../../../src/dataplatform/dist/*.whl
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      schedule:
+        quartz_cron_expression: "0 20 * * * ?"
+        timezone_id: ${var.timezone}
+      tasks:
+        - task_key: collect
+          environment_key: default
+          max_retries: 1
+          spark_python_task:
+            python_file: ../../../src/jobs/dq_collector.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${var.observability_schema}
+              - --ops-schema=${var.ops_schema}
+              # This environment's domain catalogs only (<env>_<domain>, design §8.1).
+              - --catalog-prefix=${bundle.target}_
+              - --overlap-minutes=60
+
+        # Views after collect, also when an event log could not be read: the others' results are
+        # in, and the run still fails on collect's error.
+        - task_key: v_dq_update_results
+          depends_on: [{ task_key: collect }]
+          run_if: ALL_DONE
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_dq_update_results.sql
+            parameters: &view_location
+              catalog: ${var.catalog}
+              schema: ${var.observability_schema}
+        - task_key: v_dq_failing_expectations
+          depends_on: [{ task_key: v_dq_update_results }]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_dq_failing_expectations.sql
+            parameters: *view_location

@@ -64,6 +64,27 @@
         "FROM v_warehouse_query_stats ",
         "WHERE query_date >= current_date() - INTERVAL 30 DAYS"
       ]
+    },
+    {
+      "name": "ds_dq_updates",
+      "displayName": "Expectation results per update (30 days)",
+      "queryLines": [
+        "SELECT date_trunc('DAY', last_event_time) AS dq_date, coalesce(environment, '(untagged)') AS environment, ",
+        "  coalesce(domain, '(untagged)') AS domain, pipeline_name, dataset, expectation, update_id, ",
+        "  passed_records, failed_records ",
+        "FROM v_dq_update_results ",
+        "WHERE last_event_time >= current_date() - INTERVAL 30 DAYS"
+      ]
+    },
+    {
+      "name": "ds_dq_failing",
+      "displayName": "Expectations failing now",
+      "queryLines": [
+        "SELECT last_event_time, coalesce(environment, '(untagged)') AS environment, ",
+        "  coalesce(domain, '(untagged)') AS domain, pipeline_name, dataset, expectation, failed_records, ",
+        "  passed_records, round(failure_rate * 100, 2) AS failure_pct, update_id, pipeline_id ",
+        "FROM v_dq_failing_expectations"
+      ]
     }
   ],
   "pages": [
@@ -453,6 +474,162 @@
       ]
     },
     {
+      "name": "data-quality",
+      "displayName": "Data quality",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "dq-intro",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Pipeline data quality\n",
+                "\n",
+                "Expectation results of every pipeline, from its published event log (collected hourly by the `dq_collector` job). ",
+                "**Expectation failures** add up the failed records of every expectation: a record that fails two expectations counts twice. ",
+                "**Failing now**: expectations with failed records in the latest update that processed records. ",
+                "Drop and warn expectations are counted; a fail expectation stops the update instead (see Reliability)."
+              ]
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 6, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "dq-failed-total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dq_updates",
+                  "fields": [
+                    {"name": "sum(failed_records)", "expression": "SUM(`failed_records`)"},
+                    {"name": "daily(dq_date)", "expression": "DATE_TRUNC(\"DAY\", `dq_date`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {"fieldName": "sum(failed_records)", "displayName": "Expectation failures"},
+                "period": {"fieldName": "daily(dq_date)"}
+              },
+              "frame": {"showTitle": true, "title": "Expectation failures, last 30 days"}
+            }
+          },
+          "position": {"x": 0, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "dq-failing-count",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dq_failing",
+                  "fields": [
+                    {"name": "count(expectation)", "expression": "COUNT(`expectation`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {"fieldName": "count(expectation)", "displayName": "Expectations"}
+              },
+              "frame": {"showTitle": true, "title": "Expectations failing now"}
+            }
+          },
+          "position": {"x": 3, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "dq-failed-by-domain",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dq_updates",
+                  "fields": [
+                    {"name": "daily(dq_date)", "expression": "DATE_TRUNC(\"DAY\", `dq_date`)"},
+                    {"name": "domain", "expression": "`domain`"},
+                    {"name": "sum(failed_records)", "expression": "SUM(`failed_records`)"}
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {"fieldName": "daily(dq_date)", "scale": {"type": "temporal"}, "displayName": "Day"},
+                "y": {"fieldName": "sum(failed_records)", "scale": {"type": "quantitative"}, "displayName": "Expectation failures"},
+                "color": {"fieldName": "domain", "scale": {"type": "categorical"}, "displayName": "Domain"}
+              },
+              "frame": {"showTitle": true, "title": "Expectation failures per day by domain"}
+            }
+          },
+          "position": {"x": 0, "y": 5, "width": 6, "height": 6}
+        },
+        {
+          "widget": {
+            "name": "dq-failing-now",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dq_failing",
+                  "fields": [
+                    {"name": "last_event_time", "expression": "`last_event_time`"},
+                    {"name": "environment", "expression": "`environment`"},
+                    {"name": "domain", "expression": "`domain`"},
+                    {"name": "pipeline_name", "expression": "`pipeline_name`"},
+                    {"name": "dataset", "expression": "`dataset`"},
+                    {"name": "expectation", "expression": "`expectation`"},
+                    {"name": "failed_records", "expression": "`failed_records`"},
+                    {"name": "passed_records", "expression": "`passed_records`"},
+                    {"name": "failure_pct", "expression": "`failure_pct`"},
+                    {"name": "update_id", "expression": "`update_id`"},
+                    {"name": "pipeline_id", "expression": "`pipeline_id`"}
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "last_event_time", "displayName": "Last event"},
+                  {"fieldName": "environment", "displayName": "Environment"},
+                  {"fieldName": "domain", "displayName": "Domain"},
+                  {"fieldName": "pipeline_name", "displayName": "Pipeline"},
+                  {"fieldName": "dataset", "displayName": "Dataset"},
+                  {"fieldName": "expectation", "displayName": "Expectation"},
+                  {"fieldName": "failed_records", "displayName": "Failed records"},
+                  {"fieldName": "passed_records", "displayName": "Passed records"},
+                  {"fieldName": "failure_pct", "displayName": "Failed %"},
+                  {"fieldName": "update_id", "displayName": "Update ID"},
+                  {"fieldName": "pipeline_id", "displayName": "Pipeline ID"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Expectations failing now"}
+            }
+          },
+          "position": {"x": 0, "y": 11, "width": 6, "height": 7}
+        }
+      ]
+    },
+    {
       "name": "filters",
       "displayName": "Filters",
       "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
@@ -464,7 +641,9 @@
             "queries": [
               {"name": "cost_environment", "query": {"datasetName": "ds_cost_daily", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}},
               {"name": "failures_environment", "query": {"datasetName": "ds_job_failures", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}},
-              {"name": "pipelines_environment", "query": {"datasetName": "ds_pipeline_updates", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}}
+              {"name": "pipelines_environment", "query": {"datasetName": "ds_pipeline_updates", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}},
+              {"name": "dq_environment", "query": {"datasetName": "ds_dq_updates", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}},
+              {"name": "dq_failing_environment", "query": {"datasetName": "ds_dq_failing", "fields": [{"name": "environment", "expression": "`environment`"}], "disaggregated": false}}
             ],
             "spec": {
               "version": 2,
@@ -473,7 +652,9 @@
                 "fields": [
                   {"fieldName": "environment", "displayName": "Environment", "queryName": "cost_environment"},
                   {"fieldName": "environment", "displayName": "Environment", "queryName": "failures_environment"},
-                  {"fieldName": "environment", "displayName": "Environment", "queryName": "pipelines_environment"}
+                  {"fieldName": "environment", "displayName": "Environment", "queryName": "pipelines_environment"},
+                  {"fieldName": "environment", "displayName": "Environment", "queryName": "dq_environment"},
+                  {"fieldName": "environment", "displayName": "Environment", "queryName": "dq_failing_environment"}
                 ]
               },
               "frame": {"showTitle": true, "title": "Environment"}
@@ -487,7 +668,9 @@
             "queries": [
               {"name": "cost_domain", "query": {"datasetName": "ds_cost_daily", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}},
               {"name": "failures_domain", "query": {"datasetName": "ds_job_failures", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}},
-              {"name": "pipelines_domain", "query": {"datasetName": "ds_pipeline_updates", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}}
+              {"name": "pipelines_domain", "query": {"datasetName": "ds_pipeline_updates", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}},
+              {"name": "dq_domain", "query": {"datasetName": "ds_dq_updates", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}},
+              {"name": "dq_failing_domain", "query": {"datasetName": "ds_dq_failing", "fields": [{"name": "domain", "expression": "`domain`"}], "disaggregated": false}}
             ],
             "spec": {
               "version": 2,
@@ -496,7 +679,9 @@
                 "fields": [
                   {"fieldName": "domain", "displayName": "Domain", "queryName": "cost_domain"},
                   {"fieldName": "domain", "displayName": "Domain", "queryName": "failures_domain"},
-                  {"fieldName": "domain", "displayName": "Domain", "queryName": "pipelines_domain"}
+                  {"fieldName": "domain", "displayName": "Domain", "queryName": "pipelines_domain"},
+                  {"fieldName": "domain", "displayName": "Domain", "queryName": "dq_domain"},
+                  {"fieldName": "domain", "displayName": "Domain", "queryName": "dq_failing_domain"}
                 ]
               },
               "frame": {"showTitle": true, "title": "Domain"}

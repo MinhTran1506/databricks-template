@@ -5,8 +5,9 @@ platform team. It deploys:
 
 | Resource | What it does |
 |---|---|
-| job `observability_views` | creates the views below in `<env>_platform.observability` (daily, and by CI after each deploy) |
-| dashboard `platform_overview` | **Cost** page: trend by Databricks product, cost by domain and environment, untagged cost. **Reliability** page: job failures, pipeline updates, SQL warehouse queueing. Global environment and domain filters |
+| job `observability_views` | creates the system-table views below in `<env>_platform.observability` (daily, and by CI after each deploy) |
+| job `dq_collector` | hourly: collects the expectation results of every published pipeline event log into `dq_expectation_results`, then creates the `v_dq_*` views (see [Data quality](#data-quality)) |
+| dashboard `platform_overview` | **Cost** page: trend by Databricks product, cost by domain and environment, untagged cost. **Reliability** page: job failures, pipeline updates, SQL warehouse queueing. **Data quality** page: expectation failures per day by domain (a record failing two expectations counts twice), expectations failing now. Global environment and domain filters |
 | alert `job_failures` | failed / errored / timed-out job runs in the last 24 hours (hourly) |
 | alert `untagged_cost` | yesterday's cost without `cost_center` / `domain` / `product` tags above `untagged_cost_threshold` |
 | alert `daily_cost` | yesterday's total cost above `daily_cost_threshold` |
@@ -19,6 +20,28 @@ platform team. It deploys:
 | `v_job_failures` | failed runs with failed task keys (30 days) | + `system.lakeflow.job_task_run_timeline` |
 | `v_pipeline_updates` | one row per pipeline update, outcome, duration, pipeline tags (90 days) | `system.lakeflow.pipeline_update_timeline`, `system.lakeflow.pipelines` |
 | `v_warehouse_query_stats` | day × SQL warehouse: queries, failures, p50/p95 latency, queueing, bytes read (90 days) | `system.query.history`, `system.compute.warehouses` |
+| `v_dq_update_results` | pipeline update × dataset × expectation: passed and failed records, failure rate, pipeline tags (90 days) | `dq_expectation_results`, `system.lakeflow.pipelines` |
+| `v_dq_failing_expectations` | expectations with failed records in the latest update (with records) of each pipeline and dataset | `v_dq_update_results` |
+
+## Data quality
+
+Every pipeline publishes its event log to its domain's ops schema (`event_log` in the bundle; the
+conformance check requires it). The `dq_collector` job (`src/jobs/dq_collector.py`, shared library
+`dataplatform.quality.event_log`):
+
+1. finds the event logs in `system.information_schema.tables`: tables named `*_event_log` in the
+   `ops` schemas (and personal dev schemas `*_ops`) of this environment's catalogs (`<env>_*`);
+2. reads each one's `flow_progress` events added since its watermark (`dq_collector_watermarks`),
+   re-reading 60 minutes before it so late events are not missed;
+3. inserts the expectation results with an insert-only MERGE on event log, event id, dataset and
+   expectation, so a re-read or repeated run never counts an event twice, then moves the watermark;
+4. (re)creates `v_dq_update_results` and `v_dq_failing_expectations`.
+
+One event log that cannot be read does not stop the others: the job collects the rest, creates the
+views and then fails, naming it. Counted are **drop** and **warn** expectations; a **fail**
+expectation stops the update at its first failing record, so it shows as a failed pipeline update
+on the Reliability page instead. Data quality *monitoring* of tables (`system.data_quality_monitoring`,
+anomaly detection) is a separate, table-level feature; this page covers the pipelines' own rules.
 
 ## How access works
 
@@ -46,8 +69,13 @@ platform team. It deploys:
   from usage policies on serverless notebooks, from cluster tags (Terraform cluster policies) and
   from warehouse tags (Terraform). `v_untagged_cost` shows what is left.
 - **Statement text** of SQL queries is deliberately not exposed (it can contain personal data).
-- **Views are self-contained** (each reads system tables only): a view body cannot contain query
-  parameters, so one view cannot refer to another by a parameterized name.
+- **Views and names:** a view body cannot contain query parameters. The system-table views are
+  self-contained (they read `system.*` only). The `v_dq_*` views read this schema's tables by
+  unqualified name after `USE CATALOG` / `USE SCHEMA`: a view resolves such names against the
+  catalog and schema in use when it is created, not against the reader's.
+- **Reading every domain's event logs:** the jobs run as the environment's run service principal,
+  which holds `SELECT` on every domain catalog (layer 30). In dev, `dq_collector` runs as the
+  developer and collects the event logs the developer can read.
 
 ## Values to fill in
 
@@ -66,6 +94,7 @@ cd bundles/platform-observability
 databricks bundle validate --strict -t dev
 databricks bundle deploy -t dev
 databricks bundle run observability_views -t dev     # creates the views in dev_platform.dev_<user>_observability
+databricks bundle run dq_collector -t dev            # collects DQ results, creates the v_dq_* views
 ```
 
 Test and prod are deployed by CI. Alerts are paused in dev and test (`alert_pause_status`) and run
