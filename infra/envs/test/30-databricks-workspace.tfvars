@@ -69,7 +69,12 @@ connections = {}
 #   test_synapse_dw = {
 #     connection = "test_synapse"
 #     database   = "<<FILL_ME>>"
-#     grants     = { "grp-dbx-data-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"] }
+#     grants = {
+#       "grp-dbx-data-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
+#       # The run service principal (application ID): the reconciliation jobs read Synapse
+#       # through this catalog (migration/reconciliation).
+#       "<<FILL_ME>>" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
+#     }
 #   }
 # }
 foreign_catalogs = {}

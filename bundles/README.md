@@ -30,6 +30,10 @@ is specific to it: `domain`, `product`, `cost_center`, `owner_group`, `engineers
 own variables. Everything else (catalog `<target>_<domain>`, warehouse `<target>-etl`, tags,
 permissions, identities) follows from the convention.
 
+One bundle lives outside this folder: `migration/reconciliation`, the migration toolkit's
+reconciliation jobs (one per wave, for the length of the migration). It includes the same shared
+files (`../../bundles/_shared/*.yml`), and the bundle tests cover it like the others.
+
 Requirements: Databricks CLI **≥ 1.30.0, < 2.0.0** (pinned in every bundle), the **direct**
 deployment engine (`bundle.engine: direct`). The Terraform deployment engine was removed in CLI 1.20;
 bundles deployed with it by an older CLI are migrated automatically on the next `bundle deploy`.

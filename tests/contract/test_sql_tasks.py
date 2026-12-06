@@ -29,7 +29,8 @@ def _tasks(job: dict):
 
 
 def _sql_file_tasks():
-    for resource_file in sorted(REPO_ROOT.glob("bundles/**/resources/*.yml")):
+    resource_files = [*REPO_ROOT.glob("bundles/**/resources/*.yml"), *REPO_ROOT.glob("migration/**/resources/*.yml")]
+    for resource_file in sorted(resource_files):
         content = yaml.safe_load(resource_file.read_text(encoding="utf-8")) or {}
         for job_key, job in (content.get("resources") or {}).get("jobs", {}).items():
             for task in _tasks(job):
@@ -51,6 +52,10 @@ def test_markers_ignore_casts_comments_and_strings():
 
 def test_reference_bundle_reports_table_maintenance():
     assert "reference_table_maintenance.report" in [key for key, _, _ in SQL_FILE_TASKS]
+
+
+def test_reconciliation_bundle_creates_its_report_view():
+    assert "reconciliation_wave_01_sales.report_view" in [key for key, _, _ in SQL_FILE_TASKS]
 
 
 @pytest.mark.parametrize(("key", "resource_file", "sql_task"), SQL_FILE_TASKS, ids=[t[0] for t in SQL_FILE_TASKS])

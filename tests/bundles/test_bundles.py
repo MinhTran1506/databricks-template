@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -19,7 +20,12 @@ SHARED_INCLUDES = ("targets.yml", "variables.yml", "permissions.yml")
 
 
 def test_repository_has_bundles():
-    expected = {"bundles/_shared/resource-library", "bundles/platform-observability", "bundles/sales/orders"}
+    expected = {
+        "bundles/_shared/resource-library",
+        "bundles/platform-observability",
+        "bundles/sales/orders",
+        "migration/reconciliation",
+    }
     assert expected <= {p.as_posix() for p in BUNDLES}
 
 
@@ -109,3 +115,26 @@ def test_dq_collector_searches_the_shared_ops_schema_name():
     """Its --ops-schema is a name pattern to search (ops and *_ops), not a schema it writes to."""
     assert personal_schema_violations(_job_plan(["--ops-schema=ops"], job="dq_collector")) == []
     assert personal_schema_violations(_job_plan(["--schema=observability"], job="dq_collector"))
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_reconciliation_jobs_pass_the_arguments_the_script_reads(cli, repo, target, script_module):
+    """One job per wave file; its script arguments parse, and the wave file it names is deployed."""
+    reconcile_wave = script_module("migration/reconciliation/src/reconcile_wave.py")
+    bundle = REPO_ROOT / "migration" / "reconciliation"
+    jobs = validate(cli, repo / "migration" / "reconciliation", target)["resources"]["jobs"]
+    waves = sorted(path.stem for path in (bundle / "config" / "waves").glob("*.yml"))
+    assert sorted(jobs) == [f"reconciliation_{wave}" for wave in waves]
+    for key, job in jobs.items():
+        (task,) = [task for task in job["tasks"] if "spark_python_task" in task]
+        args = reconcile_wave.parse_args(task["spark_python_task"]["parameters"])
+        assert (args.catalog, args.source_catalog, args.run_id) == (
+            f"{target}_platform",
+            f"{target}_synapse_dw",
+            "{{job.run_id}}",
+        )
+        # ${workspace.file_path} is the synced bundle root.
+        synced = PurePosixPath(args.wave_file.as_posix().split("/files/", 1)[1])
+        assert (bundle / synced).is_file() and key == f"reconciliation_{synced.stem}"
+        if target != "dev":  # dev: the personal schema (test_dev_plan_uses_personal_schemas)
+            assert args.schema == "reconciliation"

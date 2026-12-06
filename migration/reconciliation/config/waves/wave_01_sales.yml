@@ -1,0 +1,56 @@
+# Wave 01, sales: order lines, outlets and the daily sales aggregate that Power BI reads.
+#
+# One entry per table pair. `source` is <schema>.<table> in the Synapse foreign catalog (job
+# argument --source-catalog, <env>_synapse_dw), `target` is <schema>.<table> in the domain catalog
+# (--target-catalog, <env>_sales). Column names everywhere are the target's: `column_mapping`
+# renames the source's first. Schema: src/config/schemas/reconciliation_wave.schema.json; how to
+# read the results: docs/migration/reconciliation.md.
+wave: wave_01_sales
+description: Sales domain, daily sales reporting (wave_01_sales in migration/inventory/waves.csv).
+
+tables:
+  # The fact at order-line grain: every check, rows on the business key when a cheaper one fails.
+  - name: order_lines
+    source: dbo.fact_order_line # <<FILL_ME>> Synapse schema and table
+    target: silver.order_lines
+    column_mapping:
+      order_dt: order_date
+      qty_cases: quantity_cases
+      net_amt: net_amount
+    # No casts: Synapse has order_dt as date and net_amt as decimal(18,2), the types of silver, so
+    # counts and aggregates run in Synapse. Compare like with like (DOUBLE 1.5 and DECIMAL 1.50 hash
+    # differently): a datetime column compared as a date needs `casts: {order_date: date}`, which
+    # makes Spark compute the aggregates over the filtered rows (CAST pushes down in filters only).
+    # The parallel run starts on this date; older history was reconciled once, after the copy.
+    filter: order_date >= '2026-01-01'
+    keys: [order_id, line_no]
+    group_by: [order_date]
+    measures: [quantity_cases, net_amount]
+    # Audit columns of the migrated table (_ingested_at, ...) exist on one side only and are never
+    # compared; listing the columns also leaves out Synapse columns the migration dropped on purpose.
+    columns: [order_id, line_no, order_date, outlet_id, product_id, quantity_cases, net_amount]
+    # rows runs when a cheaper check fails; make it the only check for a row-by-row proof every run.
+    checks: [counts, aggregates, column_hashes, rows]
+
+  # A dimension: no measures, so the default checks are counts and column hashes; rows on the key.
+  - name: outlets
+    source: dbo.dim_outlet # <<FILL_ME>>
+    target: silver.outlets
+    column_mapping:
+      outlet_code: outlet_id
+    keys: [outlet_id]
+    columns: [outlet_id, outlet_name, channel, country_code]
+    checks: [counts, column_hashes, rows]
+
+  # The aggregate the reports read: compare its numbers per day, country and currency.
+  - name: agg_sales_daily
+    source: dbo.agg_sales_daily # <<FILL_ME>>
+    target: gold.agg_sales_daily
+    # date_key is an int (yyyyMMdd) on both sides, as in the s07 fact: no cast, so the aggregates run
+    # in Synapse. Where types differ, cast to the Synapse side's type: Spark drops a cast to the type
+    # a column already has, so only the migrated side is converted.
+    group_by: [date_key, country_code, currency]
+    measures: [order_lines, quantity_cases, volume_hl, net_amount]
+    # volume_hl is DOUBLE: its sums depend on the order of addition. Decimal sums are exact.
+    tolerance: 0.001
+    checks: [counts, aggregates]
