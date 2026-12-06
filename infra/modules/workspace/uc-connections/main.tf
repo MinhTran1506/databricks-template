@@ -102,3 +102,40 @@ resource "databricks_grants" "service_credential" {
     }
   }
 }
+
+# Foreign catalogs (Lakehouse Federation): read-through access to a source database without copying
+# data. Used for exploration, small reference tables and migration reconciliation (Synapse); bulk or
+# incremental loads use Lakeflow Connect or JDBC extracts instead (docs: decision guide "ingestion").
+resource "databricks_catalog" "foreign" {
+  for_each = var.foreign_catalogs
+
+  name            = each.key
+  connection_name = databricks_connection.this[each.value.connection].name
+  options         = { database = each.value.database }
+  comment         = each.value.comment
+  owner           = var.owner
+  isolation_mode  = "ISOLATED"
+}
+
+resource "databricks_workspace_binding" "foreign_catalog" {
+  for_each = var.foreign_catalogs
+
+  securable_name = databricks_catalog.foreign[each.key].name
+  securable_type = "catalog"
+  workspace_id   = var.workspace_id
+  binding_type   = "BINDING_TYPE_READ_ONLY" # federation is read-only by nature; say so explicitly
+}
+
+resource "databricks_grants" "foreign_catalog" {
+  for_each = { for k, v in var.foreign_catalogs : k => v.grants if length(v.grants) > 0 }
+  catalog  = databricks_catalog.foreign[each.key].name
+
+  dynamic "grant" {
+    for_each = each.value
+
+    content {
+      principal  = grant.key
+      privileges = grant.value
+    }
+  }
+}

@@ -56,3 +56,24 @@ variable "service_credentials" {
   }))
   default = {}
 }
+
+variable "foreign_catalogs" {
+  description = <<-EOT
+    Foreign catalogs (Lakehouse Federation) keyed by catalog name, e.g. dev_synapse_dw.
+    connection: key of `connections` (must exist in the same map).
+    database: database on the source server.
+    grants: principal => privileges (USE_CATALOG, USE_SCHEMA, SELECT, BROWSE).
+  EOT
+  type = map(object({
+    connection = string
+    database   = string
+    comment    = optional(string)
+    grants     = optional(map(list(string)), {})
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for c in values(var.foreign_catalogs) : contains(keys(var.connections), c.connection)])
+    error_message = "Every foreign catalog must name a connection defined in `connections`."
+  }
+}

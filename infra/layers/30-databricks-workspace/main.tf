@@ -171,6 +171,8 @@ module "uc_connections" {
   key_vault_id = local.f.key_vault.id
   connections  = var.connections
 
+  foreign_catalogs = var.foreign_catalogs
+
   service_credentials = {
     for k, v in var.service_credentials : k => {
       access_connector_id = coalesce(v.access_connector_id, local.f.access_connector.id)

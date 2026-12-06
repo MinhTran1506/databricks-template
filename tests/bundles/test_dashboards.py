@@ -12,7 +12,7 @@ import re
 
 import pytest
 
-from conftest import REPO_ROOT
+from bundle_support import REPO_ROOT
 
 DASHBOARDS = sorted(
     p.relative_to(REPO_ROOT)

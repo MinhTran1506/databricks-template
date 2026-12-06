@@ -6,7 +6,7 @@ import importlib.util
 
 import pytest
 
-from conftest import REPO_ROOT, TARGETS, bundle_dirs, personal_schema_violations, plan, validate
+from bundle_support import REPO_ROOT, TARGETS, bundle_dirs, personal_schema_violations, plan, validate
 
 _spec = importlib.util.spec_from_file_location(
     "check_bundle_conformance", REPO_ROOT / "ci" / "scripts" / "check_bundle_conformance.py"

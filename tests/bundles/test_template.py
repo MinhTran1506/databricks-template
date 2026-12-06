@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import REPO_ROOT, TARGETS, cli_env, personal_schema_violations, personal_schemas, plan, validate
+from bundle_support import REPO_ROOT, TARGETS, cli_env, personal_schema_violations, personal_schemas, plan, validate
 from test_bundles import conformance
 
 TEMPLATE = Path("templates/data-product")

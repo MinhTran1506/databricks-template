@@ -54,6 +54,17 @@ additional_external_locations = {}
 # }
 connections = {}
 
+# Lakehouse Federation: read-through catalogs on top of a connection above (exploration, reference
+# tables, migration reconciliation). Name them <env>_<source>.
+# foreign_catalogs = {
+#   prod_synapse_dw = {
+#     connection = "prod_synapse"
+#     database   = "<<FILL_ME>>"
+#     grants     = { "grp-dbx-data-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"] }
+#   }
+# }
+foreign_catalogs = {}
+
 service_credentials = {}
 
 secret_scope = {
