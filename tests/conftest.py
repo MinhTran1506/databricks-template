@@ -127,3 +127,21 @@ def job_module():
         return loaded[name]
 
     return load
+
+
+@pytest.fixture(scope="session")
+def script_module():
+    """Import a repository script by its path (`script_module("migration/adf/scripts/adf_inventory.py")`).
+
+    For scripts outside src/jobs (the migration toolkit, bundle-local job scripts), run as files by
+    people or by spark_python_task, so they are not part of a package either.
+    """
+    loaded: dict[str, types.ModuleType] = {}
+
+    def load(relative_path: str) -> types.ModuleType:
+        if relative_path not in loaded:
+            path = REPO_ROOT / relative_path
+            loaded[relative_path] = _load_by_path(f"script_{path.stem}", path)
+        return loaded[relative_path]
+
+    return load
