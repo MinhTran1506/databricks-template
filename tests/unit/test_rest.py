@@ -188,12 +188,33 @@ def test_stream_reader_offsets(api):
     reader = RestDataSource({**options, "start": "2026-01-02T00:00:00Z"}).simpleStreamReader(None)
     start = reader.initialOffset()
     rows, end = reader.read(start)
-    assert [json.loads(r[0])["id"] for r in rows] == [3, 4, 5]  # the boundary record 2 was delivered before
+    # Records at the offset are delivered again (silver's AUTO CDC absorbs the duplicate): one that
+    # became visible after the previous fetch, with the same timestamp, would otherwise be lost.
+    assert [json.loads(r[0])["id"] for r in rows] == [2, 3, 4, 5]
     assert end == {"since": "2026-01-05T00:00:00Z"}
     rows, again = reader.read(end)
-    assert list(rows) == [] and again == end  # nothing new: same offset
+    assert list(rows) == [] and again == end  # only the boundary record: no new batch, same offset
     replay = [json.loads(r[0])["id"] for r in reader.readBetweenOffsets(start, {"since": "2026-01-04T00:00:00Z"})]
-    assert replay == [3, 4]
+    assert replay == [2, 3, 4]
+
+
+def test_stream_reader_keeps_a_late_record_with_the_offsets_timestamp(api):
+    """Two records changed in the same second, the second visible to the API only after the first fetch."""
+    options = {"url": api, "path": "/updates", "records_path": "data", "incremental_field": "updated_at"}
+    reader = RestDataSource({**options, "since_param": "since"}).simpleStreamReader(None)
+    _, end = reader.read(reader.initialOffset())
+    assert end == {"since": "2026-01-05T00:00:00Z"}
+    late = [
+        {"id": 6, "name": "outlet 6", "updated_at": "2026-01-05T00:00:00Z"},  # same second as the offset
+        {"id": 7, "name": "outlet 7", "updated_at": "2026-01-06T00:00:00Z"},
+    ]
+    ITEMS.extend(late)
+    try:
+        rows, after = reader.read(end)
+        assert [json.loads(r[0])["id"] for r in rows] == [5, 6, 7]
+        assert after == {"since": "2026-01-06T00:00:00Z"}
+    finally:
+        del ITEMS[-len(late) :]
     with pytest.raises(ValueError, match="incremental_field"):
         RestDataSource({"url": api}).simpleStreamReader(None)
 
@@ -210,3 +231,12 @@ def test_registered_data_source_reads_through_spark(spark, api):
         .load()
     )
     assert sorted(r.id for r in df.collect()) == [1, 2, 3, 4, 5]
+
+
+def test_stream_reader_numeric_field_starts_from_a_number(api):
+    """A sequence-number field needs a numeric start: numbers never compare above a text offset."""
+    options = {"url": api, "path": "/updates", "records_path": "data", "since_param": "since"}
+    reader = RestDataSource({**options, "incremental_field": "id", "start": "0"}).simpleStreamReader(None)
+    assert reader.initialOffset() == {"since": 0}
+    rows, end = reader.read(reader.initialOffset())
+    assert [json.loads(r[0])["id"] for r in rows] == [1, 2, 3, 4, 5] and end == {"since": 5}

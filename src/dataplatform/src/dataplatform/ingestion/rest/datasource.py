@@ -10,9 +10,13 @@
           .load())
 
 Streaming (`spark.readStream.format("rest_api")`) reads incrementally: option `incremental_field`
-names a record field that only grows (`updated_at` in ISO-8601 UTC, or a sequence number) and
-`since_param` the query parameter the API filters on. The offset is the highest value seen, kept
-in the stream checkpoint, so a restart resumes where it stopped.
+names a record field that only grows (`updated_at` in ISO-8601 UTC, or a sequence number: then set
+option `start`, e.g. "0") and `since_param` the query parameter the API filters on. The offset is the highest value seen, kept
+in the stream checkpoint, so a restart resumes where it stopped. Records whose value equals the
+offset are delivered again with the next batch: two records changed in the same second, one visible
+to the API only after the previous fetch, would otherwise lose the second. The duplicates have the
+same key and sequence, so a keyed silver (AUTO CDC) absorbs them. A batch starts only when a record
+newer than the offset arrives; until then the stream stays where it is.
 
 Without a schema each row is one column `record STRING` holding the raw JSON: bronze keeps the
 payload as delivered and silver parses it (`from_json`, `parse_json` to VARIANT). With
@@ -134,14 +138,21 @@ class RestStreamReader(SimpleDataSourceStreamReader):
         self.field = self.options["incremental_field"]
 
     def initialOffset(self) -> dict:
-        return {"since": self.options.get("start", "1970-01-01T00:00:00Z")}
+        """Option `start`, default 1970-01-01. A number (`"0"`) starts a sequence-number field: a
+        number never compares above a text offset, so a numeric field needs a numeric start."""
+        start = self.options.get("start", "1970-01-01T00:00:00Z")
+        try:
+            number = json.loads(start)
+        except ValueError:
+            return {"since": start}
+        return {"since": number if isinstance(number, int | float) and not isinstance(number, bool) else start}
 
     def _between(self, since: Any, until: Any | None) -> list[dict[str, Any]]:
-        # APIs usually filter `>= since`; drop the boundary rows already delivered last batch.
+        # APIs usually filter `>= since`. The boundary records stay: see the module docstring.
         records = []
         for record in _fetch(self.options, {self.options["since_param"]: since}):
             value = record.get(self.field)
-            if value is None or _order(value) <= _order(since):
+            if value is None or _order(value) < _order(since):
                 continue
             if until is not None and _order(value) > _order(until):
                 continue
@@ -150,9 +161,9 @@ class RestStreamReader(SimpleDataSourceStreamReader):
 
     def read(self, start: dict) -> tuple[Iterator[tuple], dict]:
         records = self._between(start["since"], None)
-        if not records:
-            return iter(()), start
-        end = max((r[self.field] for r in records), key=_order)
+        end = max((r[self.field] for r in records), key=_order, default=start["since"])
+        if _order(end) <= _order(start["since"]):
+            return iter(()), start  # only records at the offset, already delivered: no new batch
         convert = _converter(self.schema)
         return (convert(r) for r in records), {"since": end}
 

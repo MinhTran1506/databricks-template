@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import types
+
 import pytest
 
+from dataplatform.common.config import MissingSettingError
 from dataplatform.ingestion import autoloader
 
 
@@ -86,3 +89,31 @@ def test_schema_location_only_outside_pipelines():
 def test_unknown_format_is_rejected():
     with pytest.raises(ValueError, match="orc2"):
         _read("orc2")
+
+
+class _ConfSpark:
+    """Pipeline configuration as `spark.conf` exposes it."""
+
+    def __init__(self, values):
+        self.conf = types.SimpleNamespace(get=lambda key, default=None: values.get(key, default))
+
+
+def test_landing_path_joins_the_configured_root():
+    spark = _ConfSpark({"landing_root": "/Volumes/dev_reference/landing/files/"})
+    assert (
+        autoloader.landing_path(spark, "s01/order_lines_csv")
+        == "/Volumes/dev_reference/landing/files/s01/order_lines_csv"
+    )
+
+
+def test_landing_path_needs_landing_root():
+    with pytest.raises(MissingSettingError, match="'landing_root'"):
+        autoloader.landing_path(_ConfSpark({}), "s01/order_lines_csv")
+
+
+def test_file_events_are_on_unless_the_pipeline_turns_them_off():
+    assert autoloader.file_event_options(_ConfSpark({})) == {"cloudFiles.useManagedFileEvents": "true"}
+    assert autoloader.file_event_options(_ConfSpark({"use_managed_file_events": "true"})) == {
+        "cloudFiles.useManagedFileEvents": "true"
+    }
+    assert autoloader.file_event_options(_ConfSpark({"use_managed_file_events": "False"})) == {}

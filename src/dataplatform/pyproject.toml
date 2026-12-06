@@ -1,5 +1,5 @@
 # Shared library of the data platform, built as a wheel with uv and deployed as a bundle artifact:
-#   uv build --wheel src/dataplatform      (bundles run the equivalent in their `artifacts` section)
+#   cd src/dataplatform && uv build --wheel --clear --out-dir dist   (the bundles' `artifacts` build command)
 # Pure DataFrame functions and small frameworks used by pipelines and jobs; no I/O at import time.
 [project]
 name = "dataplatform"

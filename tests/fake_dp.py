@@ -9,6 +9,7 @@ Kafka, do not exist locally); their logic is tested through the pure functions t
 
 from __future__ import annotations
 
+import os
 import re
 import runpy
 import sys
@@ -182,6 +183,10 @@ def load(pipeline_root: Path, configuration: dict[str, str], include: str = "tra
     `pipeline_root` is the pipeline's root_path: it is put on sys.path, as the pipeline runtime does,
     so `from utilities.x import y` works. Raises KeyError when a file reads a configuration key that
     the bundle does not set (and gives no default).
+
+    Files often build Column expressions at import (`sequence_by=F.struct(...)`). In Spark Connect
+    mode, which serverless runs, PySpark builds them as plain expressions without a session, so
+    loading a graph never starts Spark.
     """
     graph = Graph()
     dp = _module(graph)
@@ -189,8 +194,13 @@ def load(pipeline_root: Path, configuration: dict[str, str], include: str = "tra
     root = Path(pipeline_root)
     files = sorted(p for p in root.glob(include) if p.suffix in (".py", ".sql"))
     saved_attribute = getattr(pyspark, "pipelines", None)
+    # Swap only the `pyspark.pipelines` entry. Patching all of sys.modules would, on exit, also drop
+    # every module first imported while loading (pandas, pyspark.sql.connect), and C extensions such
+    # as pandas cannot be imported a second time in the same process.
+    saved_module = sys.modules.get("pyspark.pipelines")
+    sys.modules["pyspark.pipelines"] = dp
     sys.path.insert(0, str(root))
-    with mock.patch.dict(sys.modules, {"pyspark.pipelines": dp}):
+    with mock.patch.dict(os.environ, {"SPARK_CONNECT_MODE_ENABLED": "1"}):
         pyspark.pipelines = dp
         try:
             for path in files:
@@ -201,6 +211,10 @@ def load(pipeline_root: Path, configuration: dict[str, str], include: str = "tra
                     _load_sql(graph, path, configuration)
         finally:
             sys.path.remove(str(root))
+            if saved_module is None:
+                del sys.modules["pyspark.pipelines"]
+            else:
+                sys.modules["pyspark.pipelines"] = saved_module
             if saved_attribute is None:
                 del pyspark.pipelines
             else:

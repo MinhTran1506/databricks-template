@@ -26,8 +26,10 @@ from dataplatform.common.naming import standardize_column_names
 from dataplatform.ingestion.metadata_driven.model import SourceDefinition
 from dataplatform.quality.rules import RuleSet, streaming_table_expectations
 
-# Columns that change on every load without the record changing: never a reason for a new SCD2 version.
-_LOAD_COLUMNS = (*[c for c in AUDIT_COLUMNS if c != "_record_hash"], "_rescued_data")
+# Never a reason for a new SCD2 version: load metadata changes on every load without the record
+# changing, and `_record_hash` changes with any business column, the untracked ones included (it
+# would turn a change of a `track_history_except` column into a new version anyway).
+_UNTRACKED_COLUMNS = (*AUDIT_COLUMNS, "_rescued_data")
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,10 @@ def register(dp: Any, spark: Any, source: SourceDefinition, settings: Settings) 
     else:
         # SCD2 stores the sequence in __START_AT/__END_AT: a plain column keeps those comparable.
         sequence = F.col(source.sequence_by)
-        history = {"track_history_except_column_list": [*_LOAD_COLUMNS, *source.track_history_except]}
+        # The sequence column changes with every change, tracked or not: tracking it would open a
+        # version for each one. AUTO CDC records it in __START_AT / __END_AT.
+        untracked = [*_UNTRACKED_COLUMNS, source.sequence_by, *source.track_history_except]
+        history = {"track_history_except_column_list": list(dict.fromkeys(untracked))}
     dp.create_auto_cdc_flow(
         target=source.name,
         source=f"{source.name}_changes",

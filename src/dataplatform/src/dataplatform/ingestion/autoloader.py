@@ -14,8 +14,11 @@ Format notes (verified 2026-12):
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 from pyspark.sql import DataFrame, SparkSession
+
+from dataplatform.common.config import setting
 
 # Defaults per format. Values are strings: Spark options are strings.
 FORMAT_DEFAULTS: dict[str, dict[str, str]] = {
@@ -30,6 +33,23 @@ FORMAT_DEFAULTS: dict[str, dict[str, str]] = {
     "binaryFile": {},
 }
 SCHEMA_EVOLUTION_MODES = ("addNewColumns", "none", "rescue", "failOnNewColumns")
+
+
+def landing_path(spark: Any, folder: str) -> str:
+    """`<landing_root>/<folder>`: landing_root (pipeline configuration) is the source's volume folder."""
+    return f"{setting(spark, 'landing_root').rstrip('/')}/{folder}"
+
+
+def file_event_options(spark: Any) -> dict[str, str]:
+    """Discover new files from the external location's file events instead of listing folders.
+
+    Listing a folder costs time and storage API calls that grow with the number of files ever
+    landed; file events (enabled on the landing external location by Terraform layer 30) cost the
+    same whatever the folder size. A pipeline whose external location has no file events sets
+    `use_managed_file_events: "false"` in its configuration.
+    """
+    enabled = setting(spark, "use_managed_file_events", "true").lower() == "true"
+    return {"cloudFiles.useManagedFileEvents": "true"} if enabled else {}
 
 
 def options_for(

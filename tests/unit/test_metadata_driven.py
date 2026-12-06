@@ -99,10 +99,13 @@ def test_register_declares_bronze_changes_and_silver(spark):
     (flow,) = graph.flows
     assert flow.options["stored_as_scd_type"] == 2 and flow.options["keys"] == ["outlet_id"]
     assert flow.options["source"] == "outlets_changes" and flow.options["name"] == "outlets_cdc"
-    # Load metadata and the declared exception never open a new SCD2 version.
+    # Load metadata and the declared exception never open a new SCD2 version. Nor do the record hash
+    # (it changes with the untracked outlet_name) and the sequence column (it changes with every
+    # change, tracked or not): either would turn a rename into a new version.
     assert {"_ingested_at", "_load_id", "_source_file", "_rescued_data", "outlet_name"} <= set(
         flow.options["track_history_except_column_list"]
     )
+    assert {"_record_hash", "modified_at"} <= set(flow.options["track_history_except_column_list"])
     assert graph.targets() <= set(graph.datasets)
 
     # The bronze function reads the source's landing folder with its Auto Loader options.

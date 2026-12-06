@@ -129,18 +129,19 @@ def test_expectation_results_from_event_log(spark):
         }
     }
     rows = [
-        ("2026-12-01 10:00:00", "flow_progress", ("p1", "sales_orders", "u1", "orders"), json.dumps(details)),
+        ("e1", "2026-12-01 10:00:00", "flow_progress", ("p1", "sales_orders", "u1", "orders"), json.dumps(details)),
         (
+            "e2",
             "2026-12-01 10:00:01",
             "flow_progress",
             ("p1", "sales_orders", "u1", "orders"),
             json.dumps({"flow_progress": {"status": "RUNNING"}}),
         ),
-        ("2026-12-01 10:00:02", "update_progress", ("p1", "sales_orders", "u1", None), "{}"),
+        ("e3", "2026-12-01 10:00:02", "update_progress", ("p1", "sales_orders", "u1", None), "{}"),
     ]
     df = spark.createDataFrame(
         rows,
-        "timestamp string, event_type string, "
+        "id string, timestamp string, event_type string, "
         "origin struct<pipeline_id:string, pipeline_name:string, update_id:string, flow_name:string>, details string",
     ).withColumn("timestamp", F.to_timestamp("timestamp"))
 
@@ -150,4 +151,7 @@ def test_expectation_results_from_event_log(spark):
         ("known_currency", "orders", 99, 1),
     ]
     assert result[0].pipeline_name == "sales_orders" and result[0].update_id == "u1"
+    # The event's id identifies a result together with dataset and expectation: collecting an
+    # event twice (an overlapping re-read) must not count it twice.
+    assert {r.event_id for r in result} == {"e1"}
     assert set(event_log.RESULT_COLUMNS) == set(event_log.expectation_results(df).columns)

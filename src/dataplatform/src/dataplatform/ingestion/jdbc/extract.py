@@ -36,16 +36,18 @@ class WatermarkStore(Protocol):
 
 @dataclass
 class DeltaWatermarkStore:
-    """Watermarks in a Delta table `<catalog>.ops.jdbc_watermarks` (one row per source table)."""
+    """Watermarks in a Delta table, one row per source: `<catalog>.ops.jdbc_watermarks` for JDBC
+    extracts; other incremental readers (src/jobs/dq_collector.py) use their own table and comment."""
 
     spark: SparkSession
     table: str
+    comment: str = "High marks of incremental JDBC extracts (dataplatform.ingestion.jdbc)"
 
     def _ensure(self) -> None:
         self.spark.sql(
             f"CREATE TABLE IF NOT EXISTS {self.table} "
             "(source_key STRING NOT NULL, high_mark STRING NOT NULL, updated_at TIMESTAMP NOT NULL) "
-            "CLUSTER BY AUTO COMMENT 'High marks of incremental JDBC extracts (dataplatform.ingestion.jdbc)'"
+            f"CLUSTER BY AUTO COMMENT '{_text(self.comment)}'"
         )
 
     def get(self, source_key: str) -> str | None:
@@ -97,10 +99,13 @@ class JdbcSource:
     fetch_size: int = 10_000
     # Extra reader options that are not secret (driver class, encrypt, trustServerCertificate...).
     options: Mapping[str, str] = field(default_factory=dict)
+    # Row of the watermark store. Default `<source_system>.<table>`; a job writing one bronze table
+    # passes that table's name, so two extracts of the same source table never share a high mark.
+    watermark_key: str | None = None
 
     @property
     def key(self) -> str:
-        return f"{self.source_system}.{self.table}"
+        return self.watermark_key or f"{self.source_system}.{self.table}"
 
 
 def _reader(spark: SparkSession, source: JdbcSource, credentials: Mapping[str, str], dbtable: str):

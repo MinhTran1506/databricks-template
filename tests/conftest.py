@@ -6,8 +6,12 @@ once per test session (about a minute); tests that do not request `spark` never 
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import os
 import sys
+import types
+from pathlib import Path
 
 import pytest
 
@@ -43,7 +47,83 @@ def spark():
     session.stop()
 
 
+@pytest.fixture(scope="session")
+def delta_spark():
+    """Classic local Spark with Delta Lake, for the tests that must execute MERGE (marker `delta`).
+
+    Skipped unless delta-spark matching the installed PySpark is present. It lags PySpark releases,
+    so the default environment does not include it; the workspace integration tests (Phase 6)
+    execute the same statements on Databricks.
+    """
+    delta = pytest.importorskip("delta", reason="delta-spark is not installed (it lags PySpark releases)")
+    from pyspark.sql import SparkSession
+
+    builder = (
+        SparkSession.builder.master("local[1]")
+        .appName("dataplatform-delta-tests")
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+        .config("spark.sql.shuffle.partitions", "1")
+        .config("spark.sql.session.timeZone", "UTC")
+    )
+    session = delta.configure_spark_with_delta_pip(builder).getOrCreate()
+    yield session
+    session.stop()
+
+
 @pytest.fixture
 def pipeline_graph():
     """Import a pipeline folder with the fake `dp` and return the declared graph (see fake_dp.load)."""
     return fake_dp.load
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+JOBS_DIR = REPO_ROOT / "src" / "jobs"
+PIPELINES_DIR = REPO_ROOT / "src" / "pipelines"
+
+
+def _load_by_path(name: str, path: Path) -> types.ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses resolve annotations through sys.modules
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="session")
+def scenario_module():
+    """Import `src/pipelines/<scenario>/utilities/<module>.py` (`scenario_module("s05_cdc_scd", "snapshots")`).
+
+    As the pipeline runtime does, the scenario's root goes on sys.path and the module is imported as
+    `utilities.<module>`, so utilities can import each other. Every scenario has its own `utilities`
+    package: the cached `utilities` modules are removed afterwards so the next scenario gets its own.
+    """
+
+    def load(scenario: str, module: str) -> types.ModuleType:
+        root = str(PIPELINES_DIR / scenario)
+        sys.path.insert(0, root)
+        try:
+            return importlib.import_module(f"utilities.{module}")
+        finally:
+            sys.path.remove(root)
+            for name in [m for m in sys.modules if m == "utilities" or m.startswith("utilities.")]:
+                del sys.modules[name]
+
+    return load
+
+
+@pytest.fixture(scope="session")
+def job_module():
+    """Import a job script of src/jobs by name (`job_module("seed_reference_data")`).
+
+    Jobs are plain files run by spark_python_task, not a package; loading them by path keeps them
+    deployable as they are while their functions stay unit-testable.
+    """
+    loaded: dict[str, types.ModuleType] = {}
+
+    def load(name: str) -> types.ModuleType:
+        if name not in loaded:
+            loaded[name] = _load_by_path(f"jobs_{name}", JOBS_DIR / f"{name}.py")
+        return loaded[name]
+
+    return load

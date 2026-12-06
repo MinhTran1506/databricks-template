@@ -27,8 +27,17 @@ def get_logger(name: str) -> logging.Logger:
     return logger
 
 
+def looks_secret(key: str) -> bool:
+    """True for names like password, client_secret, accessToken, api_key, credential.
+
+    Shared by log redaction and the jobs that refuse such values as plain job parameters: what would
+    be masked in a log must not sit in a parameter that the job page shows.
+    """
+    return bool(_SECRET_KEY.search(key))
+
+
 def _value(key: str, value: object) -> str:
-    if _SECRET_KEY.search(key):
+    if looks_secret(key):
         return "***"
     text = str(value)
     return f'"{text}"' if " " in text else text

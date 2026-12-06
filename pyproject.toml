@@ -47,4 +47,4 @@ extend-select = ["I", "UP", "B", "PLW", "RUF"]
 
 [tool.ruff.lint.isort]
 # pytest puts each test folder on sys.path: these modules are the suite's own.
-known-first-party = ["dataplatform", "bundle_support", "fake_workspace", "test_bundles", "fake_dp"]
+known-first-party = ["dataplatform", "bundle_support", "fake_workspace", "test_bundles", "fake_dp", "recording_session"]

@@ -12,7 +12,8 @@ import uuid
 import pytest
 
 from dataplatform.ingestion.jdbc import watermark as wm
-from dataplatform.ingestion.jdbc.extract import JdbcSource, MemoryWatermarkStore, extract_increment
+from dataplatform.ingestion.jdbc.extract import DeltaWatermarkStore, JdbcSource, MemoryWatermarkStore, extract_increment
+from recording_session import RecordingSession
 
 
 def test_identifiers_reject_injection():
@@ -132,3 +133,23 @@ def test_failed_write_keeps_the_watermark(spark, derby_orders):
     with pytest.raises(RuntimeError):
         extract_increment(spark, source, store, broken)
     assert store.marks == {}  # the next run reads the same window again (at-least-once)
+
+
+def test_delta_watermark_store_upserts_one_row_per_key(spark):
+    session = RecordingSession(spark)
+    DeltaWatermarkStore(session, "test_reference.ops.jdbc_watermarks").set(
+        "erp.ORDER_LINES", "2026-01-05 08:03:00.000000"
+    )
+    create, merge = session.statements
+    assert create.startswith("CREATE TABLE IF NOT EXISTS test_reference.ops.jdbc_watermarks ")
+    assert "COMMENT 'High marks of incremental JDBC extracts (dataplatform.ingestion.jdbc)'" in create
+    assert "ON t.source_key = s.source_key" in merge
+    assert "'erp.ORDER_LINES' AS source_key, '2026-01-05 08:03:00.000000' AS high_mark" in merge
+
+
+def test_delta_watermark_store_describes_its_table(spark):
+    """Other incremental readers (the DQ collector) keep their marks the same way, in their own table."""
+    session = RecordingSession(spark)
+    store = DeltaWatermarkStore(session, "p.observability.dq_collector_watermarks", comment="Collected event logs")
+    store.set("c.ops.x_event_log", "2026-12-01 10:00:00.000000")
+    assert "COMMENT 'Collected event logs'" in session.statements[0]
