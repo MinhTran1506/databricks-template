@@ -1,0 +1,16 @@
+# Outlet master data: daily full extract from the CRM as CSV. History matters (channel and
+# territory changes re-assign sales), so silver keeps every version (SCD type 2).
+name: outlets
+description: Bars, restaurants and shops that buy from us, from the CRM daily extract.
+source_system: crm
+format: csv
+path: crm/outlets            # below landing_root, e.g. /Volumes/<env>_<domain>/bronze/landing/crm/outlets
+options:
+  delimiter: ";"             # FILL_ME: the CRM export's separator
+schema_hints: outlet_id STRING, country_code STRING, modified_at TIMESTAMP
+schema_evolution_mode: addNewColumns
+keys: [outlet_id]
+sequence_by: modified_at
+scd_type: 2
+track_history_except: [outlet_name]   # renames are corrections, not new versions
+rule_set: outlets

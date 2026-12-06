@@ -3,7 +3,7 @@
 Pipeline files only declare datasets: importing them with this module in place of the real one
 records every table, view, flow and expectation they declare, and every configuration key they
 read through `spark.conf.get`. Contract tests compare that graph with the bundle's pipeline
-configuration. Dataset functions are recorded, never called (their sources, such as Auto Loader or
+configuration. Dataset functions are recorded, never called by the loader (their sources, such as Auto Loader or
 Kafka, do not exist locally); their logic is tested through the pure functions they call.
 """
 
@@ -28,6 +28,7 @@ class Dataset:
     options: dict
     expectations: list[tuple[str, str, str]] = field(default_factory=list)  # (action, name, constraint)
     source_file: str = ""
+    function: Callable | None = None  # the decorated function (tests may call it with a mock spark)
 
 
 @dataclass
@@ -67,7 +68,7 @@ def _module(graph: Graph) -> types.ModuleType:
         def decorator(function: Callable | None = None, *, name: str | None = None, **options):
             def register(fn: Callable) -> Callable:
                 expectations = list(getattr(fn, "_expectations", []))
-                graph.add(Dataset(kind, name or fn.__name__, options, expectations))
+                graph.add(Dataset(kind, name or fn.__name__, options, expectations, function=fn))
                 return fn
 
             return register(function) if callable(function) else register

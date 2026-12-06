@@ -1,0 +1,9 @@
+# Example of a source without a rule set and switched off: enable it when the WMS feed exists.
+name: depot_stock
+description: Stock on hand per depot and SKU from the warehouse management system (parquet).
+source_system: wms
+format: parquet
+path: wms/depot_stock
+keys: [depot_id, sku]
+sequence_by: snapshot_at
+enabled: false

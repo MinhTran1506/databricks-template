@@ -32,3 +32,6 @@ extended_capitalisation_policy = upper
 extended_capitalisation_policy = lower
 [sqlfluff:rules:convention.terminator]
 multiline_newline = false
+[sqlfluff:rules:layout.long_lines]
+# Table and view COMMENT strings are documentation shown in Catalog Explorer; splitting them hurts more than it helps.
+ignore_comment_clauses = True

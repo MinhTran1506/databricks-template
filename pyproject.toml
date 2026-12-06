@@ -14,8 +14,10 @@ dataplatform = { workspace = true }
 dev = [
     "dataplatform",
     "pytest>=8",
-    # Local Spark for tests (Java 17 or 21; newer JDKs work but are not supported by Spark).
-    "pyspark>=4.0,<5",
+    # Local Spark for tests (Java 17 or 21). The connect extra runs tests through Spark Connect, like
+    # serverless compute, and avoids starting Python workers for local data (slow on Windows).
+    "pyspark[connect]>=4.0,<5",
+    "pandas<3", # PySpark 4.x does not yet support pandas 3 (it warns)
     "pyyaml>=6",
     "jsonschema>=4.23",
     "ruff>=0.8",
