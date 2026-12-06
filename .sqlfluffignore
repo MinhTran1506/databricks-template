@@ -1,0 +1,5 @@
+# dbt models are Jinja templates: every dbt project (src/dbt, and src/dbt of products generated
+# with include_dbt) is linted from its own folder, where its .sqlfluff switches to the jinja
+# templater (sqlfluff accepts a templater only from the working directory):
+#   cd src/dbt && uv run sqlfluff lint .
+dbt/

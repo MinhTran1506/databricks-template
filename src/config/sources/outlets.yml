@@ -4,7 +4,7 @@ name: outlets
 description: Bars, restaurants and shops that buy from us, from the CRM daily extract.
 source_system: crm
 format: csv
-path: crm/outlets            # below landing_root, e.g. /Volumes/<env>_<domain>/bronze/landing/crm/outlets
+path: crm/outlets            # relative to the pipeline's landing_root setting: <landing_root>/crm/outlets
 options:
   delimiter: ";"             # FILL_ME: the CRM export's separator
 schema_hints: outlet_id STRING, country_code STRING, modified_at TIMESTAMP

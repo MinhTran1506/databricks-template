@@ -4,7 +4,7 @@
 dialect = databricks
 templater = placeholder
 max_line_length = 120
-# dbt models are linted by dbt's own templater if a team uses it; the rendered SQL is not ours.
+# dbt models (src/dbt) use the jinja templater: .sqlfluffignore skips them here, src/dbt/.sqlfluff lints them.
 exclude_rules = AM04, ST06, RF04
 # AM04: `SELECT *` is intentional in bronze (keep every source column, schema evolution).
 # ST06: column order follows the business meaning, not "simple columns first".

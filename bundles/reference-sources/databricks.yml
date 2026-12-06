@@ -1,0 +1,136 @@
+# Reference implementations of the ETL/ELT scenarios that read a real source system (src/pipelines
+# s02-s04, src/jobs/jdbc_incremental_extract.py):
+#   s02  relational database: JDBC watermark extract (job) and Lakehouse Federation (pipeline)
+#   s03  SaaS REST API (pipeline, Python data source)
+#   s04  Event Hubs through its Kafka endpoint (pipeline)
+# Lakeflow Connect, the first choice for databases and SaaS applications, is shown by the
+# resource-library snippets (bundles/_shared/resource-library/resources/lakeflow_connect_*.yml).
+#
+# Kept apart from bundles/reference so the integration suite never depends on systems outside the
+# workspace. Deployed to dev and test only, into the reference domain (catalog <env>_reference). Each
+# source needs its connection details below (<<FILL_ME>>) and Terraform layer 30 objects: the secret
+# scope, the foreign catalog (`foreign_catalogs`), the service credential (`service_credentials`)
+# and serverless network access to the source (network connectivity configuration, layer 20).
+
+bundle:
+  name: reference-sources
+  databricks_cli_version: ">= 1.30.0, < 2.0.0"
+  engine: direct
+
+include:
+  - resources/*.yml
+  - ../_shared/targets.yml
+  - ../_shared/variables.yml
+  - ../_shared/permissions.yml
+
+# Pipelines and jobs live in the repository's src/ folder (see bundles/reference/databricks.yml).
+sync:
+  paths:
+    - ../../src
+    - .
+
+# The shared library, built with uv on every deploy; jobs and pipelines install it from the bundle's
+# artifact path (`../../../src/dataplatform/dist/*.whl` from resources/).
+# `--out-dir dist`: the library is a member of the repository's uv workspace, where a plain `uv build`
+# writes to the workspace root; the installs read <path>/dist. `--clear` removes wheels of earlier
+# versions, which `dist/*.whl` would also match (two versions of one package fail to install).
+artifacts:
+  dataplatform:
+    type: whl
+    build: uv build --wheel --clear --out-dir dist
+    path: ../../src/dataplatform
+
+variables:
+  domain:
+    default: reference
+  product:
+    default: reference_sources
+  cost_center:
+    default: CC-0000 # <<FILL_ME>> platform team cost center
+  data_classification:
+    default: internal
+  owner_group:
+    default: grp-dbx-platform-admins
+  engineers_group:
+    default: grp-dbx-data-engineers # layer 30 domains.reference.engineers_group
+  notification_emails:
+    default:
+      - platform-oncall@example.com # <<FILL_ME>> platform on-call distribution list
+
+  bronze_erp_schema:
+    description: Bronze schema of the ERP database (layer 30 source "erp").
+    default: bronze_erp
+  bronze_api_schema:
+    description: Bronze schema of the SaaS API (layer 30 source "api").
+    default: bronze_api
+  bronze_events_schema:
+    description: Bronze schema of the event streams (layer 30 source "events").
+    default: bronze_events
+  secret_scope:
+    description: Key Vault-backed secret scope of the environment (layer 30 `secret_scope`, same name everywhere).
+    default: keyvault
+  job_classic_policy_id:
+    description: Cluster policy for classic job clusters (layer 30 `cluster_policies`).
+    lookup:
+      cluster_policy: job-classic
+
+  # --- s02: ERP database ------------------------------------------------------------------------
+  erp_jdbc_url:
+    description: JDBC URL of the ERP database, without credentials (user and password come from the secret scope).
+    default: "jdbc:sqlserver://<<FILL_ME>>.database.windows.net:1433;database=<<FILL_ME>>;encrypt=true;trustServerCertificate=false"
+  erp_foreign_catalog:
+    description: Foreign catalog on the ERP connection (layer 30 `foreign_catalogs`, named <env>_<source>).
+    default: ${bundle.target}_erp
+  erp_foreign_schema:
+    description: Schema of the outlet master in the ERP database.
+    default: sales
+
+  # --- s03: SaaS API ----------------------------------------------------------------------------
+  orders_api_base_url:
+    description: Base URL of the ordering portal's REST API.
+    default: https://<<FILL_ME>>/api/v1
+
+  # --- s04: Event Hubs --------------------------------------------------------------------------
+  eventhubs_namespace:
+    description: Event Hubs namespace (the name, without .servicebus.windows.net).
+    default: "<<FILL_ME>>"
+  eventhubs_name:
+    description: Event Hub (Kafka topic) of the cooler telemetry.
+    default: cooler-telemetry
+  eventhubs_service_credential:
+    description: >-
+      Unity Catalog service credential with "Azure Event Hubs Data Receiver" on the namespace (layer 30
+      `service_credentials`; the access connector's managed identity).
+    default: ${bundle.target}_eventhubs_reader
+
+targets:
+  # Personal schemas in dev (bundles/README.md "Personal dev schemas"). Test uses Terraform's schemas.
+  dev:
+    resources:
+      schemas:
+        dev_bronze_erp:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_bronze_erp
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_bronze_api:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_bronze_api
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_bronze_events:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_bronze_events
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_silver:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_silver
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_ops:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_ops
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+    variables:
+      bronze_erp_schema: ${resources.schemas.dev_bronze_erp.name}
+      bronze_api_schema: ${resources.schemas.dev_bronze_api.name}
+      bronze_events_schema: ${resources.schemas.dev_bronze_events.name}
+      silver_schema: ${resources.schemas.dev_silver.name}
+      ops_schema: ${resources.schemas.dev_ops.name}

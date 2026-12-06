@@ -1,0 +1,36 @@
+# Scenario 7: gold star schema (src/pipelines/s07_gold): dim_date, dim_outlet (SCD type 2 with
+# inferred members), dim_product, fact_order_lines and agg_sales_daily, all materialized views over
+# the silver tables of reference_s05_cdc and reference_s06_silver. The metric view on top is created
+# by the metric_views task of reference_e2e (src/jobs/metric_views/sales_metrics.yml).
+resources:
+  pipelines:
+    reference_s07_gold:
+      name: ${var.product}_s07_gold
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.gold_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s07_gold
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s07_gold/transformations/**
+      # [PREVIEW] Pipeline environment: installs the shared library built by the bundle artifact.
+      environment:
+        dependencies:
+          - ../../../src/dataplatform/dist/*.whl
+      configuration:
+        silver_schema: ${var.silver_schema}
+        # Calendar range of dim_date; it covers every date the orders rule set accepts.
+        calendar_start: "2000-01-01"
+        calendar_end: "2035-12-31"
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s07_gold_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

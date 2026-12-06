@@ -1,0 +1,24 @@
+# Optional dbt example (design decision 17, "dbt in scope?": optional folder). It builds one
+# reporting model on the s07 gold star schema, run by the dbt task of reference_dbt
+# (bundles/reference/resources/dbt.job.yml). Delete src/dbt, that job and tests/contract/test_dbt_project.py
+# if no team uses dbt; nothing else depends on it.
+name: reference_dbt
+version: "1.0.0"
+profile: reference_dbt
+require-dbt-version: [">=1.10.0", "<2.0.0"]
+
+model-paths: ["models"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages", "logs"]
+
+models:
+  reference_dbt:
+    +materialized: table
+    # Same table conventions as the pipelines: automatic liquid clustering, and no OPTIMIZE after
+    # each run because predictive optimization maintains managed tables (optimize_report.sql).
+    +auto_liquid_cluster: true
+    +skip_optimize: true
+    # Model and column descriptions (models/schema.yml) become Unity Catalog comments.
+    +persist_docs:
+      relation: true
+      columns: true

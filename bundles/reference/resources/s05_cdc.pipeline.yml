@@ -1,0 +1,36 @@
+# Scenario 5: change data capture into SCD type 1 and type 2 tables (src/pipelines/s05_cdc_scd).
+# Customers: AUTO CDC in Python (latest state + history); outlets: AUTO CDC in SQL (history);
+# products: AUTO CDC FROM SNAPSHOT over daily full exports. Bronze lands in the ERP bronze schema.
+resources:
+  pipelines:
+    reference_s05_cdc:
+      name: ${var.product}_s05_cdc
+      serverless: true
+      # Silver is the default schema; bronze tables are published to the ERP bronze schema by name.
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s05_cdc_scd
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s05_cdc_scd/transformations/**
+      # [PREVIEW] Pipeline environment: installs the shared library built by the bundle artifact.
+      environment:
+        dependencies:
+          - ../../../src/dataplatform/dist/*.whl
+      configuration:
+        landing_root: ${var.files_landing}
+        bronze_schema: ${var.bronze_erp_schema}
+        # Terraform layer 30 enables file events on the landing external location.
+        use_managed_file_events: "true"
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s05_cdc_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

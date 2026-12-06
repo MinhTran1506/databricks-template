@@ -1,0 +1,30 @@
+# Scenario 2b: Lakehouse Federation (src/pipelines/s02_relational): the ERP outlet master read
+# through a foreign catalog and materialized in bronze. The connection's credentials stay in Unity
+# Catalog; the pipeline needs USE CATALOG and SELECT on the foreign catalog (layer 30 grants).
+resources:
+  pipelines:
+    reference_s02_relational:
+      name: ${var.product}_s02_relational
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.bronze_erp_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s02_relational
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s02_relational/transformations/**
+      configuration:
+        source_catalog: ${var.erp_foreign_catalog}
+        # source_*: names in the foreign catalog (read only), not schemas the pipeline writes to.
+        source_schema: ${var.erp_foreign_schema}
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s02_relational_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

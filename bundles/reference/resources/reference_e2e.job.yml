@@ -1,0 +1,83 @@
+# End-to-end run of the self-contained reference scenarios, in dependency order:
+#   seed -> s01 files, s05 CDC, s08 metadata-driven, s05b MERGE job
+#        -> s06 silver (after s01) -> s07 gold (after s05 and s06) -> metric views, s09 backfill
+# The integration tests (Phase 6) run it twice in test: seed_batches=1 (initial load), then
+# seed_batches=2 (the next day's changes), checking the tables after each run. No schedule: CI or
+# an engineer starts it.
+resources:
+  jobs:
+    reference_e2e:
+      name: ${var.product}_e2e
+      description: Seeds the landing volume and runs every self-contained reference scenario in order.
+      parameters:
+        - name: seed_batches
+          default: "2"
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      timeout_seconds: 7200
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              - ../../../src/dataplatform/dist/*.whl
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      notification_settings:
+        no_alert_for_canceled_runs: true
+      tasks:
+        - task_key: seed
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../src/jobs/seed_reference_data.py
+            parameters:
+              - --landing-root=${var.files_landing}
+              - --batches={{job.parameters.seed_batches}}
+
+        - task_key: s01_files
+          depends_on: [{ task_key: seed }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s01_files.id}
+        - task_key: s05_cdc
+          depends_on: [{ task_key: seed }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s05_cdc.id}
+        - task_key: s08_metadata
+          depends_on: [{ task_key: seed }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s08_metadata.id}
+        - task_key: s05_merge
+          depends_on: [{ task_key: seed }]
+          run_job_task:
+            job_id: ${resources.jobs.reference_s05_merge.id}
+
+        - task_key: s06_silver
+          depends_on: [{ task_key: s01_files }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s06_silver.id}
+        - task_key: s07_gold
+          depends_on: [{ task_key: s05_cdc }, { task_key: s06_silver }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s07_gold.id}
+
+        - task_key: metric_views
+          depends_on: [{ task_key: s07_gold }]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../src/jobs/create_metric_views.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --gold-schema=${var.gold_schema}
+              - --definitions=${workspace.file_path}/src/jobs/metric_views
+        - task_key: s09_backfill
+          depends_on: [{ task_key: s07_gold }]
+          run_job_task:
+            job_id: ${resources.jobs.reference_s09_backfill.id}
+            # The seed's order dates; restart, so every run rebuilds the whole range.
+            job_parameters:
+              start_date: "2026-01-05"
+              end_date: "2026-01-07"
+              restart: "true"

@@ -1,0 +1,31 @@
+# Scenario 1, event-driven: run the s01 pipeline when files land in its landing folders, instead of
+# on a schedule. The trigger is paused in dev and test (target presets) and active in prod.
+resources:
+  jobs:
+    reference_s01_file_arrival:
+      name: ${var.product}_s01_file_arrival
+      description: Starts the s01 pipeline when new files land below the s01 landing folder.
+      trigger:
+        file_arrival:
+          url: ${var.files_landing}/s01/ # a volume folder; the trailing slash matters
+          # Collect bursts of files into one run.
+          min_time_between_triggers_seconds: 300
+          wait_after_last_change_seconds: 120
+      # A pipeline update must not overlap the next one: queue instead of skipping.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      timeout_seconds: 3600
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
+      tasks:
+        - task_key: s01_files
+          max_retries: 1
+          min_retry_interval_millis: 300000
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s01_files.id}

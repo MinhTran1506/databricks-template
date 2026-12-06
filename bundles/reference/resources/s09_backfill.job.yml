@@ -1,0 +1,77 @@
+# Scenario 9: parameterized, resumable date-range backfill (src/jobs/backfill_driver.py).
+#   plan -> has_windows (condition) -> windows (for_each, one window at a time)
+# Recovery: a failed window is retried by a repair run (only the failed iterations run again); a
+# new run of the same range skips the windows the backfill log records as done (restart=false).
+resources:
+  jobs:
+    reference_s09_backfill:
+      name: ${var.product}_s09_backfill
+      description: Rebuilds s09_sales_by_outlet_day for a date range, one window per iteration.
+      parameters:
+        - name: start_date
+          default: "2026-01-05"
+        - name: end_date # exclusive
+          default: "2026-01-07"
+        - name: window_days
+          default: "1"
+        - name: restart # true redoes windows already logged as done
+          default: "false"
+      max_concurrent_runs: 1 # two backfills of the same table would overwrite each other's windows
+      queue:
+        enabled: true
+      timeout_seconds: 14400
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              - ../../../src/dataplatform/dist/*.whl
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: plan
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../src/jobs/backfill_driver.py
+            parameters:
+              - plan
+              - --catalog=${var.catalog}
+              - --gold-schema=${var.gold_schema}
+              - --ops-schema=${var.ops_schema}
+              - --query-file=${workspace.file_path}/src/jobs/sql/s09_sales_by_outlet_day.sql
+              - --start-date={{job.parameters.start_date}}
+              - --end-date={{job.parameters.end_date}}
+              - --window-days={{job.parameters.window_days}}
+              - --restart={{job.parameters.restart}}
+
+        # Nothing left to do (every window already done): skip the loop instead of failing on an
+        # empty input list.
+        - task_key: has_windows
+          depends_on: [{ task_key: plan }]
+          condition_task:
+            op: GREATER_THAN
+            left: "{{tasks.plan.values.window_count}}"
+            right: "0"
+
+        - task_key: windows
+          depends_on: [{ task_key: has_windows, outcome: "true" }]
+          for_each_task:
+            inputs: "{{tasks.plan.values.windows}}"
+            # One at a time: concurrent replaceWhere overwrites of one table can conflict.
+            concurrency: 1
+            task:
+              task_key: window
+              environment_key: default
+              max_retries: 1
+              spark_python_task:
+                python_file: ../../../src/jobs/backfill_driver.py
+                parameters:
+                  - window
+                  - --catalog=${var.catalog}
+                  - --gold-schema=${var.gold_schema}
+                  - --ops-schema=${var.ops_schema}
+                  - --query-file=${workspace.file_path}/src/jobs/sql/s09_sales_by_outlet_day.sql
+                  - --window={{input}}
+                  - --run-id={{job.run_id}}

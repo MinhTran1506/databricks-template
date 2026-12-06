@@ -37,6 +37,11 @@ spark-warehouse/
 metastore_db/
 derby.log
 
+# --- dbt (src/dbt): build output, installed packages, logs; also kept out of bundle sync ---
+src/dbt/target/
+src/dbt/dbt_packages/
+src/dbt/logs/
+
 # --- Docs ---
 site/
 

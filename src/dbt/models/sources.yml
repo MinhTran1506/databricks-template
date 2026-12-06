@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  # The materialized views of reference_s07_gold. They live in the schema the dbt task builds in
+  # (the gold schema; a personal schema in dev), so the source follows the target.
+  - name: gold
+    schema: "{{ target.schema }}"
+    description: Gold star schema of the s07 pipeline (src/pipelines/s07_gold).
+    tables:
+      - name: fact_order_lines
+        description: One row per order line with date, outlet and product keys.
+      - name: dim_date
+        description: One row per calendar day, keyed by date_key (yyyymmdd).
+      - name: dim_outlet
+        description: One row per outlet version (SCD type 2), including inferred and Unknown members.
+      - name: dim_product
+        description: One row per SKU with its latest attributes, including inferred and Unknown members.

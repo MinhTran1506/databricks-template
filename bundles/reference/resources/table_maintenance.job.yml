@@ -1,0 +1,32 @@
+# Table maintenance report (src/jobs/sql/optimize_report.sql): what predictive optimization did to
+# each table of the catalog in the last 30 days, written to <ops_schema>.table_maintenance_report.
+# There is no OPTIMIZE / VACUUM job on purpose: managed tables inherit predictive optimization from
+# the catalog. The report shows its work and names the tables it cannot maintain.
+#
+# A separate daily job, not a step of reference_e2e: operation records arrive up to about 12 hours
+# after the operation, so a report right after the pipelines run would show nothing new.
+# Reads system.storage, granted to the run SP by Terraform layer 30 (module system_schemas). A dev
+# deploy runs as the developer, who needs the same grant (layer 30 variable system_table_readers).
+resources:
+  jobs:
+    reference_table_maintenance:
+      name: ${var.product}_table_maintenance
+      description: Reports what predictive optimization did to each table of the catalog in the last 30 days.
+      max_concurrent_runs: 1
+      timeout_seconds: 1800
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      schedule:
+        quartz_cron_expression: "0 15 7 * * ?"
+        timezone_id: ${var.timezone}
+      tasks:
+        - task_key: report
+          # Safe to retry: the statement replaces the whole report table.
+          max_retries: 1
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../../../src/jobs/sql/optimize_report.sql
+            parameters:
+              catalog: ${var.catalog}
+              ops_schema: ${var.ops_schema}
