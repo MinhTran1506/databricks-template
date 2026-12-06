@@ -29,6 +29,15 @@ domains = {
     analysts_group  = "grp-dbx-sales-analysts"
     tags            = { data_classification = "confidential" }
   }
+
+  # Reference implementations (bundles/reference, bundles/reference-sources): every ETL pattern of
+  # the template, deployed to dev and test only (the integration-test target). Not in prod.
+  reference = {
+    comment         = "Reference ETL/ELT scenarios (src/pipelines) and integration tests."
+    sources         = ["files", "erp", "api", "events"]
+    engineers_group = "grp-dbx-data-engineers"
+    tags            = { data_classification = "internal" }
+  }
 }
 
 # During migration: legacy ADLS containers (written by ADF / read by Synapse) exposed read-only.
@@ -53,6 +62,17 @@ additional_external_locations = {}
 #   }
 # }
 connections = {}
+
+# Lakehouse Federation: read-through catalogs on top of a connection above (exploration, reference
+# tables, migration reconciliation). Name them <env>_<source>.
+# foreign_catalogs = {
+#   test_synapse_dw = {
+#     connection = "test_synapse"
+#     database   = "<<FILL_ME>>"
+#     grants     = { "grp-dbx-data-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"] }
+#   }
+# }
+foreign_catalogs = {}
 
 service_credentials = {}
 

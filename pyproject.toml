@@ -1,0 +1,50 @@
+# Repository root: a uv workspace (no package of its own) that gives every developer and CI one
+# environment for the whole repository: the shared library, test tools and linters.
+#   uv sync                      # create .venv with the dev group
+#   uv run pytest                # unit, contract and data-quality tests (bundle tests need the CLI)
+#   uv run ruff check . && uv run ruff format --check .
+#   uv run sqlfluff lint
+[tool.uv.workspace]
+members = ["src/dataplatform"]
+
+[tool.uv.sources]
+dataplatform = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "dataplatform",
+    "pytest>=8",
+    # Local Spark for tests (Java 17 or 21). The connect extra runs tests through Spark Connect, like
+    # serverless compute, and avoids starting Python workers for local data (slow on Windows).
+    "pyspark[connect]>=4.0,<5",
+    "pandas<3", # PySpark 4.x does not yet support pandas 3 (it warns)
+    "pyyaml>=6",
+    "jsonschema>=4.23",
+    "ruff>=0.8",
+    "sqlfluff>=3.4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit", "tests/contract", "tests/data_quality", "tests/bundles"]
+markers = [
+    "delta: needs delta-spark (skipped when it is not installed)",
+]
+addopts = "-p no:cacheprovider"
+
+# Lint and format settings for the repository's own Python. Generated data products carry their own
+# [tool.ruff] in their pyproject.toml (same line length).
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["templates/data-product/template"]
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B", "PLW", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Pipeline sources run with `spark` injected by the pipeline runtime.
+"src/pipelines/**" = ["F821"]
+
+[tool.ruff.lint.isort]
+# pytest puts each test folder on sys.path: these modules are the suite's own.
+known-first-party = ["dataplatform", "bundle_support", "fake_workspace", "test_bundles", "fake_dp", "recording_session"]

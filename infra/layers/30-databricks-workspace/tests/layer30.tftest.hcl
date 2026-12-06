@@ -132,3 +132,33 @@ run "read_only_engineers_in_prod" {
     error_message = "Catalog names follow the environment."
   }
 }
+
+run "foreign_catalogs_on_connections" {
+  command = plan
+
+  variables {
+    connections = {
+      dev_synapse = { connection_type = "SQLDW", options = { host = "example.sql.azuresynapse.net", port = "1433" } }
+    }
+    foreign_catalogs = {
+      dev_synapse_dw = { connection = "dev_synapse", database = "dw", grants = { "grp-sales-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"] } }
+    }
+  }
+
+  assert {
+    condition     = module.uc_connections.foreign_catalog_names == ["dev_synapse_dw"]
+    error_message = "Foreign catalogs are created from foreign_catalogs."
+  }
+}
+
+run "foreign_catalog_needs_its_connection" {
+  command = plan
+
+  variables {
+    foreign_catalogs = {
+      dev_synapse_dw = { connection = "dev_missing", database = "dw" }
+    }
+  }
+
+  expect_failures = [var.foreign_catalogs]
+}

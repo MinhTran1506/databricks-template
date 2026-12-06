@@ -21,5 +21,13 @@ current CLI schema (`bundle validate --strict` for dev, test and prod): **never 
 | `managed_volume.volume.yml` | a product-owned managed volume with Unity Catalog grants |
 | `databricks.yml` (`targets.dev.resources.schemas`) | personal dev schemas |
 
+Working examples elsewhere in the repository, validated with their bundles:
+
+| Example | Use it for |
+|---|---|
+| `bundles/reference/resources/dbt.job.yml` (+ `src/dbt`) | optional dbt task on serverless: generated profile, pinned adapter, table-update trigger |
+| `bundles/reference/resources/s09_backfill.job.yml` | date-range backfill: plan, condition, for-each windows |
+| `bundles/reference/resources/table_maintenance.job.yml` | SQL file task writing a report table (predictive optimization) |
+
 Paths in the snippets are relative to `resources/`; `src/` holds tiny stub sources so validation is
 real. When you copy a snippet, also copy the variables it uses from this bundle's `databricks.yml`.

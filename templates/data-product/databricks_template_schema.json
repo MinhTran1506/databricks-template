@@ -68,9 +68,9 @@
     "ingestion_pattern": {
       "type": "string",
       "order": 9,
-      "description": "How data arrives: autoloader (files in the landing volume), lakeflow-connect (a database through a Unity Catalog connection) or none (an existing table)",
+      "description": "How data arrives: autoloader (files in the landing volume), lakeflow-connect (a database through a Unity Catalog connection), jdbc (a database without a connector: watermark extract on classic compute), rest (a REST API), metadata-driven (landing files described in YAML) or none (an existing table)",
       "default": "autoloader",
-      "enum": ["autoloader", "lakeflow-connect", "none"]
+      "enum": ["autoloader", "lakeflow-connect", "jdbc", "rest", "metadata-driven", "none"]
     },
     "source_format": {
       "type": "string",
@@ -80,7 +80,7 @@
       "enum": ["json", "csv", "parquet"],
       "skip_prompt_if": {
         "properties": {
-          "ingestion_pattern": {"enum": ["lakeflow-connect", "none"]}
+          "ingestion_pattern": {"enum": ["lakeflow-connect", "jdbc", "rest", "none"]}
         }
       }
     },
@@ -93,7 +93,7 @@
       "pattern_match_failure_message": "Use lower-case letters, digits and underscores, starting with a letter.",
       "skip_prompt_if": {
         "properties": {
-          "ingestion_pattern": {"enum": ["autoloader", "none"]}
+          "ingestion_pattern": {"enum": ["autoloader", "jdbc", "rest", "metadata-driven", "none"]}
         }
       }
     },
@@ -116,7 +116,7 @@
     "sequence_column": {
       "type": "string",
       "order": 14,
-      "description": "Column that orders versions of one key at the source (a last-modified timestamp or version number); silver keeps the highest",
+      "description": "Column that orders versions of one key at the source (a last-modified timestamp or version number); silver keeps the highest. jdbc: also the extract's watermark; rest: the field the API filters on",
       "default": "updated_at",
       "pattern": "^[a-z][a-z0-9_]*$",
       "pattern_match_failure_message": "Use the snake_case column name.",
@@ -131,6 +131,13 @@
       "order": 15,
       "description": "Add an AI/BI dashboard over the gold table",
       "default": "yes",
+      "enum": ["yes", "no"]
+    },
+    "include_dbt": {
+      "type": "string",
+      "order": 16,
+      "description": "Add a dbt project (models on the gold table, run by a dbt task) for a team that keeps its reporting layer in dbt",
+      "default": "no",
       "enum": ["yes", "no"]
     }
   },

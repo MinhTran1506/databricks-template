@@ -190,6 +190,23 @@ variable "connections" {
   default = {}
 }
 
+variable "foreign_catalogs" {
+  description = "Foreign catalogs (Lakehouse Federation) on top of `connections`, see modules/workspace/uc-connections. Name them <env>_<source>, e.g. dev_synapse_dw."
+  type = map(object({
+    connection = string
+    database   = string
+    comment    = optional(string)
+    grants     = optional(map(list(string)), {})
+  }))
+  default = {}
+
+  # Checked here too (not only in the module), so the error names this variable in the plan.
+  validation {
+    condition     = alltrue([for c in values(var.foreign_catalogs) : contains(keys(var.connections), c.connection)])
+    error_message = "Every foreign catalog must name a connection defined in `connections`."
+  }
+}
+
 variable "service_credentials" {
   description = "UC service credentials. access_connector_id defaults to the environment's access connector."
   type = map(object({

@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: {{.product_name}}_by_month
+    description: >-
+      Monthly {{.product_name}} figures from gold {{.product_name}}_by_day. An example reporting
+      model: replace it with the team's own.
+    columns:
+      - name: month_start
+        description: First day of the month.
+        data_tests:
+          - not_null
+          - unique
+      - name: records
+        description: Records in the month.
+        data_tests:
+          - not_null
+      - name: busiest_day_distinct_keys
+        description: >-
+          Distinct {{.key_column}} values on the month's busiest day (daily distinct counts cannot
+          be added up: one key can appear on several days).
+      - name: days_with_records
+        description: Days of the month with at least one record.

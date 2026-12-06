@@ -1,0 +1,46 @@
+# dbt models of the product (src/dbt) as a dbt task. Runs when the gold table changes (table
+# update trigger; paused outside prod by the target presets), so there is no schedule to keep in
+# step with the pipeline. In dev and test start it with `databricks bundle run {{.product_name}}_dbt`.
+#
+# The task sets warehouse_id, so Databricks generates the dbt profile with a token for the run-as
+# identity (no personal access token, no profiles.yml in the job). dbt itself runs on serverless
+# jobs compute from the environment below; its SQL runs on the warehouse.
+resources:
+  jobs:
+    {{.product_name}}_dbt:
+      name: ${var.domain}_${var.product}_dbt
+      description: Builds and tests the dbt models of src/dbt on the gold table of the product.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      timeout_seconds: 3600
+      trigger:
+        table_update:
+          table_names:
+            - ${var.catalog}.${var.gold_schema}.{{.product_name}}_by_day
+          condition: ANY_UPDATED
+          # Collect the refreshes of one busy period into one run.
+          wait_after_last_change_seconds: 300
+          min_time_between_triggers_seconds: 900
+      environments:
+        - environment_key: dbt
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              # Pinned to a minor version, as Databricks recommends for dbt tasks.
+              - dbt-databricks>=1.13.1,<1.14
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: dbt_build
+          environment_key: dbt
+          dbt_task:
+            project_directory: ../src/dbt
+            warehouse_id: ${var.warehouse_id}
+            catalog: ${var.catalog}
+            schema: ${var.gold_schema}
+            # build = run + test in dependency order: a failing test stops the models built on it.
+            commands:
+              - dbt build

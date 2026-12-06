@@ -1,0 +1,104 @@
+# Reference implementations of the ETL/ELT scenarios (src/pipelines, src/jobs) that need no source
+# system: the seed job writes sample files into the landing volume and every pipeline and job runs
+# on them. It is also the integration-test suite (Phase 6): CI deploys it to test, runs
+# `reference_e2e`, and checks the tables.
+#
+# Deployed to dev and test only. Terraform creates the reference domain (catalog <env>_reference)
+# in dev and test, not in prod, and CI never deploys this bundle to prod. The prod target exists
+# because every bundle shares bundles/_shared/targets.yml; it is validated, never deployed.
+#
+# Scenarios that need a real source system (JDBC, REST API, Event Hubs, Federation) live in
+# bundles/reference-sources, so this suite never depends on anything outside the workspace.
+
+bundle:
+  name: reference
+  databricks_cli_version: ">= 1.30.0, < 2.0.0"
+  engine: direct
+
+include:
+  - resources/*.yml
+  - ../_shared/targets.yml
+  - ../_shared/variables.yml
+  - ../_shared/permissions.yml
+
+# The pipelines, jobs and configuration live in the repository's src/ folder, shared with other
+# bundles; `.` keeps this bundle's own files (the bundle root is no longer synced by default once
+# paths are listed). In the workspace, src/ appears under ${workspace.file_path}/src.
+sync:
+  paths:
+    - ../../src
+    - .
+
+# The shared library, built with uv on every deploy (development mode gives each build a unique
+# version, so a rebuilt wheel is reinstalled). Pipelines and jobs install it from the bundle's
+# artifact path (environment dependencies `../../../src/dataplatform/dist/*.whl`).
+# `--out-dir dist`: the library is a member of the repository's uv workspace, where a plain `uv build`
+# writes to the workspace root; the installs read <path>/dist. `--clear` removes wheels of earlier
+# versions, which `dist/*.whl` would also match (two versions of one package fail to install).
+artifacts:
+  dataplatform:
+    type: whl
+    build: uv build --wheel --clear --out-dir dist
+    path: ../../src/dataplatform
+
+variables:
+  domain:
+    default: reference
+  product:
+    default: reference
+  cost_center:
+    default: CC-0000 # <<FILL_ME>> platform team cost center
+  data_classification:
+    default: internal # synthetic sample data only
+  owner_group:
+    default: grp-dbx-platform-admins
+  engineers_group:
+    default: grp-dbx-data-engineers # layer 30 domains.reference.engineers_group
+  notification_emails:
+    default:
+      - platform-oncall@example.com # <<FILL_ME>> platform on-call distribution list
+
+  bronze_files_schema:
+    description: Bronze schema of the file scenarios (layer 30 creates bronze_<source> for source "files").
+    default: bronze_files
+  bronze_erp_schema:
+    description: Bronze schema of the ERP change feeds and snapshots (layer 30 source "erp").
+    default: bronze_erp
+  files_landing:
+    description: >-
+      Landing folder of the file scenarios: the "files" volume of the reference domain. The seed job
+      writes here; nothing else may.
+    default: ${var.landing_root}/files
+
+targets:
+  # Personal schemas in dev (bundles/README.md "Personal dev schemas"): development mode creates
+  # them as dev_<user>_reference_<layer>. Test uses the schemas Terraform created.
+  dev:
+    resources:
+      schemas:
+        dev_bronze_files:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_bronze_files
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_bronze_erp:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_bronze_erp
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_silver:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_silver
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_gold:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_gold
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_ops:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_ops
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+    variables:
+      bronze_files_schema: ${resources.schemas.dev_bronze_files.name}
+      bronze_erp_schema: ${resources.schemas.dev_bronze_erp.name}
+      silver_schema: ${resources.schemas.dev_silver.name}
+      gold_schema: ${resources.schemas.dev_gold.name}
+      ops_schema: ${resources.schemas.dev_ops.name}

@@ -19,6 +19,18 @@ Data product generated from `templates/data-product`.
 | landing | `/Volumes/<env>_{{.domain}}/landing/{{.source_system}}/{{.product_name}}/` ({{.source_format}} files) | ADF / the source system |
 | bronze | `<env>_{{.domain}}.bronze_{{.source_system}}.{{.product_name}}` | `src/pipeline/transformations/bronze.py` (Auto Loader, append-only) |
 | silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `silver.py` (AUTO CDC, latest row per `{{.key_column}}` by `{{.sequence_column}}`) |
+{{- else if eq .ingestion_pattern "jdbc"}}
+| source | `source_table` on the database at `jdbc_url` | the source database |
+| bronze | `<env>_{{.domain}}.bronze_{{.source_system}}.{{.product_name}}` | task `extract` of `resources/{{.product_name}}.job.yml`: the shared `src/jobs/jdbc_incremental_extract.py` (watermark on `watermark_column`, append-only, classic compute) |
+| silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `silver.py` (AUTO CDC, latest row per `{{.key_column}}` by `{{.sequence_column}}`) |
+{{- else if eq .ingestion_pattern "rest"}}
+| source | `api_base_url` + `api_path` (REST API) | the source system |
+| bronze | `<env>_{{.domain}}.bronze_{{.source_system}}.{{.product_name}}` | `bronze.py` (the shared `rest_api` data source; raw JSON in `record`) |
+| silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `silver.py` (typed by `parse_records`, AUTO CDC, latest row per `{{.key_column}}` by `{{.sequence_column}}`) |
+{{- else if eq .ingestion_pattern "metadata-driven"}}
+| landing | `/Volumes/<env>_{{.domain}}/landing/{{.source_system}}/{{.product_name}}/{{.product_name}}/` ({{.source_format}} files; one folder per definition) | ADF / the source system |
+| bronze | `<env>_{{.domain}}.bronze_{{.source_system}}.{{.source_system}}_{{.product_name}}` | `sources.py` from `config/sources/{{.product_name}}.yml` (shared metadata-driven generator, Auto Loader) |
+| silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `sources.py` (AUTO CDC by the definition's keys and `sequence_by`; rule set `config/quality/{{.product_name}}.yml`) |
 {{- else if eq .ingestion_pattern "lakeflow-connect"}}
 | source | `<source_database>.<source_schema>.<source_table>` via connection `<env>_{{.connection_name}}` | the source database |
 | bronze | `<env>_{{.domain}}.bronze_{{.source_system}}.<source_table>` | `resources/{{.product_name}}_gateway.pipeline.yml` + `{{.product_name}}_ingestion.pipeline.yml` (Lakeflow Connect) |
@@ -28,6 +40,9 @@ Data product generated from `templates/data-product`.
 | silver | `<env>_{{.domain}}.silver.{{.product_name}}` | `silver.py` (materialized view) |
 {{- end}}
 | gold | `<env>_{{.domain}}.gold.{{.product_name}}_by_day` | `gold.py` (materialized view) |
+{{- if eq .include_dbt "yes"}}
+| reporting | `<env>_{{.domain}}.gold.{{.product_name}}_by_month` | dbt model in `src/dbt` (`resources/{{.product_name}}_dbt.job.yml`, runs when gold changes) |
+{{- end}}
 
 Business logic is in `src/{{.product_name}}_lib/transformations.py` (pure DataFrame functions); the
 pipeline files only declare tables. In dev every table goes to your personal schemas
@@ -36,11 +51,42 @@ pipeline files only declare tables. In dev every table goes to your personal sch
 ## Before the first deploy
 
 - The domain `{{.domain}}` exists in Terraform layer 30, with `{{.source_system}}` in its `sources`.
-- Replace every `<<FILL_ME>>` in `databricks.yml`: `grep -rn "<<FILL_ME>>" .`
+- Replace every `<<FILL_ME>>`: `grep -rn "<<FILL_ME>>" .`
 - Optional: set `budget_policy_id` per target (layer 20 output `usage_policy_ids`).
 - Variables that `bundles/_shared/variables.yml` gives a default (for example `timezone`,
   `performance_target`) are changed under `targets.<target>.variables`, not under the top-level
   `variables:` of this file (an included default wins there; see `bundles/README.md`).
+{{- if or (eq .ingestion_pattern "jdbc") (eq .ingestion_pattern "rest") (eq .ingestion_pattern "metadata-driven")}}
+- The code uses the shared library `src/dataplatform`: every deploy builds it as a wheel (`uv`
+  must be installed where you deploy) and CI must also run for changes there (`ci-paths.snippet`).
+{{- end}}
+{{- if eq .ingestion_pattern "jdbc"}}
+- Key Vault holds the database login under `{{.source_system}}-jdbc-user` and
+  `{{.source_system}}-jdbc-password` (the secret scope reads it). For Azure SQL with a service
+  principal, add `--option=authentication=ActiveDirectoryServicePrincipal` to the extract task and
+  store the application ID and secret under the same keys. The network path from the workspace to
+  the database exists (private endpoint or firewall rule for the workspace subnets).
+- The extract runs on a classic job cluster (`job-classic` policy): the documented fallback, because
+  serverless reaches databases only through Unity Catalog connections. When Lakeflow Connect supports
+  the source, prefer `ingestion_pattern` lakeflow-connect (managed CDC, deletes, no watermark).
+{{- end}}
+{{- if eq .ingestion_pattern "rest"}}
+- Key Vault holds the API token under `{{.source_system}}-api-token`. Set `api_path`,
+  `api_records_path`, `api_pagination`, `api_incremental_field` (spelled as the API sends it) and
+  `api_since_param` in `resources/{{.product_name}}.pipeline.yml` to the API's conventions, and the
+  record's fields in `RECORD_FIELDS` (`src/{{.product_name}}_lib/transformations.py`, also spelled as
+  the API sends them).
+- **[STATUS UNCONFIRMED]** The streaming Python data source (`rest_api`) needs serverless or Databricks
+  Runtime 15.4 LTS and above, and its documentation carried no release label when this template was
+  written (2026-12): confirm its status before production use. Fallback: the batch reader in a
+  scheduled job (`src/pipelines/s03_saas_api/README.md`).
+{{- end}}
+{{- if eq .ingestion_pattern "metadata-driven"}}
+- Review `config/sources/{{.product_name}}.yml` (format options, schema hints, SCD type) and
+  `config/quality/{{.product_name}}.yml`. More sources are more files in `config/sources`, each
+  with its own landing folder next to the first one; each gets its bronze and silver table without
+  code.
+{{- end}}
 {{- if eq .ingestion_pattern "lakeflow-connect"}}
 - The connection `<env>_{{.connection_name}}` exists (layer 30 `connections`). Change tracking or CDC
   is enabled on the source tables, as the Lakeflow Connect SQL Server documentation describes.
@@ -58,6 +104,11 @@ uv run --group dev pytest                 # unit tests on local Spark (Java 17 o
 databricks bundle validate --strict       # dev; -t test / -t prod check the other targets
 databricks bundle deploy
 databricks bundle run {{.product_name}}_job
+{{- if eq .include_dbt "yes"}}
+databricks bundle run {{.product_name}}_dbt         # dbt build on the gold table
+# Lint the dbt models with the repository's linters (its root project; jinja templater):
+(cd src/dbt && uv run --project ../../../../.. sqlfluff lint .)
+{{- end}}
 databricks bundle destroy                 # removes your dev copy, including the personal schemas
 ```
 

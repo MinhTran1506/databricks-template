@@ -6,7 +6,7 @@ import datetime as dt
 
 import pytest
 
-from {{.product_name}}_lib.transformations import daily_counts, snake_case, standardize_columns
+from {{.product_name}}_lib.transformations import daily_counts, {{if eq .ingestion_pattern "rest"}}parse_records, {{end}}snake_case, standardize_columns
 
 
 @pytest.mark.parametrize(
@@ -54,3 +54,19 @@ def test_daily_counts_counts_records_and_distinct_keys_per_day(spark):
     result = {r.day: (r.records, r.distinct_keys) for r in daily_counts(df, "{{.date_column}}", "{{.key_column}}").collect()}
 
     assert result == {dt.date(2026, 1, 1): (3, 2), dt.date(2026, 1, 2): (1, 1), None: (1, 1)}
+{{- if eq .ingestion_pattern "rest"}}
+
+
+def test_parse_records_types_the_fields_and_keeps_audit_columns(spark):
+    record = '{"{{.key_column}}": " k1 ", "{{.sequence_column}}": "2026-01-05T08:00:00Z", "not_listed": 1}'
+    df = spark.createDataFrame([(record, "{{.source_system}}")], "record string, _source_system string")
+
+    result = parse_records(df)
+
+    assert "record" not in result.columns  # the raw payload stays in bronze
+    assert "not_listed" not in result.columns
+    row = result.selectExpr(
+        "{{.key_column}}", "date_format({{.sequence_column}}, 'yyyy-MM-dd HH:mm') AS changed", "_source_system"
+    ).first()
+    assert (row.{{.key_column}}, row.changed, row._source_system) == (" k1 ", "2026-01-05 08:00", "{{.source_system}}")
+{{- end}}

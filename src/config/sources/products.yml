@@ -1,0 +1,12 @@
+# Product (SKU) master from the ERP as JSON: only the current version is needed (SCD type 1).
+name: products
+description: Sellable SKUs (pack, volume, ABV) from the ERP product master.
+source_system: erp
+format: json
+path: erp/products
+options:
+  multiLine: "true"           # FILL_ME: false if the export writes one JSON object per line
+schema_hints: sku STRING, pack_volume_l DOUBLE, abv_percent DOUBLE, changed_at TIMESTAMP
+keys: [sku]
+sequence_by: changed_at
+rule_set: products

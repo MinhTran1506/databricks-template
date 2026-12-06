@@ -1,0 +1,34 @@
+# Scenario 5b: the customer change feed MERGEd into a job-owned table (src/jobs/merge_upsert.py),
+# the imperative alternative to AUTO CDC for targets a pipeline cannot own.
+resources:
+  jobs:
+    reference_s05_merge:
+      name: ${var.product}_s05_merge
+      description: Applies new customer change files to s05_customers_merged with an idempotent MERGE.
+      max_concurrent_runs: 1 # one writer per checkpoint
+      queue:
+        enabled: true
+      timeout_seconds: 3600
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              - ../../../src/dataplatform/dist/*.whl
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      tasks:
+        - task_key: merge
+          environment_key: default
+          # Safe to retry: the checkpoint and the MERGE's order guard make a re-run change nothing.
+          max_retries: 1
+          spark_python_task:
+            python_file: ../../../src/jobs/merge_upsert.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --silver-schema=${var.silver_schema}
+              - --ops-schema=${var.ops_schema}
+              - --landing-root=${var.files_landing}
+              - --checkpoint-volume=${var.product}_checkpoints

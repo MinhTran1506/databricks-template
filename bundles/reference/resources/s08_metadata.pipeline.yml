@@ -1,0 +1,36 @@
+# Scenario 8: metadata-driven ingestion (src/pipelines/s08_metadata_driven): one generic pipeline
+# declares bronze and silver for every enabled source definition in src/config/sources/*.yml.
+resources:
+  pipelines:
+    reference_s08_metadata:
+      name: ${var.product}_s08_metadata
+      serverless: true
+      # Silver tables take the source's name in the default schema; bronze is published by name.
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s08_metadata_driven
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s08_metadata_driven/transformations/**
+      # [PREVIEW] Pipeline environment: installs the shared library built by the bundle artifact.
+      environment:
+        dependencies:
+          - ../../../src/dataplatform/dist/*.whl
+      configuration:
+        # Source paths in the definitions are relative to this folder (crm/outlets, erp/products).
+        landing_root: ${var.files_landing}/s08
+        bronze_schema: ${var.bronze_files_schema}
+        # Source definitions and rule sets are read from the synced repository.
+        config_root: ${workspace.file_path}/src/config
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s08_metadata_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

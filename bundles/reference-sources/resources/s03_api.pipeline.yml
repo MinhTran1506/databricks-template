@@ -1,0 +1,41 @@
+# Scenario 3: orders from a SaaS REST API (src/pipelines/s03_saas_api) with the `rest_api` Python
+# data source of the shared library: raw records in bronze, latest order version in silver.
+# The API token is read from the secret scope at run time (key orders-api-token), never configured here.
+resources:
+  pipelines:
+    reference_s03_api:
+      name: ${var.product}_s03_api
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s03_saas_api
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s03_saas_api/transformations/**
+      # [PREVIEW] Pipeline environment: installs the shared library built by the bundle artifact.
+      environment:
+        dependencies:
+          - ../../../src/dataplatform/dist/*.whl
+      configuration:
+        bronze_schema: ${var.bronze_api_schema}
+        secret_scope: ${var.secret_scope}
+        api_token_key: orders-api-token
+        api_base_url: ${var.orders_api_base_url}
+        api_orders_path: /orders
+        api_records_path: data
+        # The API's paging scheme (dataplatform.ingestion.rest.pagination): cursor in the response body.
+        api_pagination: '{"type": "cursor", "cursor_param": "cursor", "cursor_path": "next_cursor"}'
+        api_since_param: updated_since
+        api_requests_per_second: "2"
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s03_api_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

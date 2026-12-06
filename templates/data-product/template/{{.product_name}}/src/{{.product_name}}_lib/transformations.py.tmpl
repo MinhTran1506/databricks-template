@@ -55,3 +55,23 @@ def daily_counts(df: DataFrame, date_column: str, key_column: str) -> DataFrame:
     return df.groupBy(F.to_date(F.col(date_column)).alias("day")).agg(
         F.count(F.lit(1)).alias("records"), F.countDistinct(key_column).alias("distinct_keys")
     )
+{{- if eq .ingestion_pattern "rest"}}
+
+
+# Fields of one API record, typed (Spark DDL), spelled as the API sends them (`updatedAt`): silver's
+# standardize_columns then renames them to snake_case (`updated_at`), the names key_column and
+# sequence_column use. <<FILL_ME>> add the record's other fields: fields the API sends but this list
+# does not name stay only in bronze's raw `record`.
+RECORD_FIELDS = "{{.key_column}} STRING, {{.sequence_column}} TIMESTAMP{{if ne .date_column .sequence_column}}, {{.date_column}} TIMESTAMP{{end}}"
+
+
+def parse_records(bronze: DataFrame, fields: str = RECORD_FIELDS) -> DataFrame:
+    """Typed fields of the raw JSON `record`, then bronze's audit columns; the payload stays in bronze.
+
+    A field missing from a record, or of another type, becomes NULL: from_json does not fail, so
+    silver's expectations (a key, a change time) decide what a usable record is.
+    """
+    audit = [c for c in bronze.columns if c.startswith("_")]
+    parsed = bronze.select(F.from_json(F.col("record"), fields).alias("_parsed"), *audit)
+    return parsed.select("_parsed.*", *audit)
+{{- end}}

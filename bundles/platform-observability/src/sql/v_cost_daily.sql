@@ -15,32 +15,33 @@ CREATE OR REPLACE VIEW IDENTIFIER(:catalog || '.' || :schema || '.v_cost_daily')
 COMMENT 'Daily usage and list-price cost (USD) by workspace, SKU, product, workload and cost tags. Source: system.billing. Last 395 days.'
 AS
 SELECT
-  u.usage_date,
-  u.workspace_id,
-  u.sku_name,
-  u.billing_origin_product,
-  u.usage_type,
-  u.usage_unit,
-  u.product_features.is_serverless AS is_serverless,
-  u.custom_tags['cost_center'] AS cost_center,
-  u.custom_tags['domain'] AS domain,
-  u.custom_tags['product'] AS product,
-  u.custom_tags['environment'] AS environment,
-  u.usage_metadata.job_id AS job_id,
-  u.usage_metadata.dlt_pipeline_id AS pipeline_id,
-  u.usage_metadata.warehouse_id AS warehouse_id,
-  u.usage_metadata.cluster_id AS cluster_id,
-  u.usage_metadata.usage_policy_id AS usage_policy_id,
-  u.identity_metadata.run_as AS run_as,
-  SUM(u.usage_quantity) AS usage_quantity,
-  SUM(u.usage_quantity * CAST(COALESCE(p.pricing.effective_list.default, p.pricing.default) AS DECIMAL(38, 18))) AS list_cost
+    u.usage_date,
+    u.workspace_id,
+    u.sku_name,
+    u.billing_origin_product,
+    u.usage_type,
+    u.usage_unit,
+    u.product_features.is_serverless,
+    u.custom_tags['cost_center'] AS cost_center,
+    u.custom_tags['domain'] AS domain,
+    u.custom_tags['product'] AS product,
+    u.custom_tags['environment'] AS environment,
+    u.usage_metadata.job_id,
+    u.usage_metadata.dlt_pipeline_id AS pipeline_id,
+    u.usage_metadata.warehouse_id,
+    u.usage_metadata.cluster_id,
+    u.usage_metadata.usage_policy_id,
+    u.identity_metadata.run_as,
+    sum(u.usage_quantity) AS usage_quantity,
+    sum(u.usage_quantity * cast(coalesce(p.pricing.effective_list.default, p.pricing.default) AS DECIMAL(38, 18)))
+        AS list_cost
 FROM system.billing.usage AS u
 LEFT JOIN system.billing.list_prices AS p
-  ON u.sku_name = p.sku_name
-  AND u.cloud = p.cloud
-  AND u.usage_unit = p.usage_unit
-  AND p.currency_code = 'USD'
-  AND u.usage_start_time >= p.price_start_time
-  AND (p.price_end_time IS NULL OR u.usage_start_time < p.price_end_time)
+    ON u.sku_name = p.sku_name
+        AND u.cloud = p.cloud
+        AND u.usage_unit = p.usage_unit
+        AND p.currency_code = 'USD'
+        AND u.usage_start_time >= p.price_start_time
+        AND (p.price_end_time IS NULL OR u.usage_start_time < p.price_end_time)
 WHERE u.usage_date >= current_date() - INTERVAL 395 DAYS
 GROUP BY ALL;

@@ -1,0 +1,34 @@
+# Scenario 6: silver from bronze (src/pipelines/s06_silver): cleansing, typing, dedup and corrections
+# (AUTO CDC SCD type 1), the `orders` expectation rule set (src/config/quality) and a quarantine table.
+# Reads the bronze order lines of reference_s01_files.
+resources:
+  pipelines:
+    reference_s06_silver:
+      name: ${var.product}_s06_silver
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s06_silver
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s06_silver/transformations/**
+      # [PREVIEW] Pipeline environment: installs the shared library built by the bundle artifact.
+      environment:
+        dependencies:
+          - ../../../src/dataplatform/dist/*.whl
+      configuration:
+        bronze_schema: ${var.bronze_files_schema}
+        # Rule sets are read from the synced repository (src/config/quality/*.yml).
+        config_root: ${workspace.file_path}/src/config
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s06_silver_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

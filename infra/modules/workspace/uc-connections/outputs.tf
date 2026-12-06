@@ -7,3 +7,8 @@ output "service_credential_names" {
   description = "Service credential names."
   value       = [for c in databricks_credential.service : c.name]
 }
+
+output "foreign_catalog_names" {
+  description = "Foreign catalog names (Lakehouse Federation)."
+  value       = [for c in databricks_catalog.foreign : c.name]
+}

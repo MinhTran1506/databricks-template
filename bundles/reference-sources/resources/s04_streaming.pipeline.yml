@@ -1,0 +1,38 @@
+# Scenario 4: cooler telemetry from Event Hubs (src/pipelines/s04_streaming): Kafka endpoint with a
+# Unity Catalog service credential (no connection string), bronze events, 5-minute windows in silver.
+#
+# Triggered: each update reads what the Event Hub received since the last one, then stops (cost).
+# For latency in seconds set `continuous: true` (always-on compute; resource-library
+# continuous_pipeline.job.yml); the code does not change.
+resources:
+  pipelines:
+    reference_s04_streaming:
+      name: ${var.product}_s04_streaming
+      serverless: true
+      catalog: ${var.catalog}
+      schema: ${var.silver_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s04_streaming
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s04_streaming/transformations/**
+      # [PREVIEW] Pipeline environment: installs the shared library built by the bundle artifact.
+      environment:
+        dependencies:
+          - ../../../src/dataplatform/dist/*.whl
+      configuration:
+        bronze_schema: ${var.bronze_events_schema}
+        eventhubs_namespace: ${var.eventhubs_namespace}
+        eventhubs_name: ${var.eventhubs_name}
+        service_credential: ${var.eventhubs_service_credential}
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s04_streaming_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

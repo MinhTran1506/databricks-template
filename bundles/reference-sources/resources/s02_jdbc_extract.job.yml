@@ -1,0 +1,54 @@
+# Scenario 2c: incremental JDBC extract of the ERP order lines into bronze
+# (src/jobs/jdbc_incremental_extract.py). Classic compute by design (design §3.1, the documented
+# classic fallback): a JDBC URL with credentials from the secret scope does not run on serverless.
+# The serverless alternative, a Unity Catalog JDBC connection, is described in the job's docstring.
+resources:
+  jobs:
+    reference_s02_jdbc_extract:
+      name: ${var.product}_s02_jdbc_extract
+      description: Appends the ERP order lines changed since the last run to bronze (watermark on modified_at).
+      tags:
+        classic_compute_reason: "JDBC extract with secret-scope credentials; serverless reads databases only through UC connections"
+      max_concurrent_runs: 1 # one writer per watermark
+      timeout_seconds: 3600
+      schedule:
+        quartz_cron_expression: "0 15 * * * ?"
+        timezone_id: ${var.timezone}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      job_clusters:
+        - job_cluster_key: extract
+          new_cluster:
+            policy_id: ${var.job_classic_policy_id}
+            apply_policy_default_values: true # LTS runtime, auto-termination and tags from the policy
+            data_security_mode: DATA_SECURITY_MODE_DEDICATED # Unity Catalog, runs as the job's run_as identity
+            node_type_id: Standard_D4ds_v5
+            # Each worker core holds at most one source connection; 2 workers x 4 cores >= 8 partitions.
+            num_workers: 2
+      tasks:
+        - task_key: extract
+          job_cluster_key: extract
+          # Safe to retry: the watermark only moves after a successful append, so a retry re-reads
+          # the same window (duplicates in bronze: the silver built on it keeps the latest row per key).
+          max_retries: 1
+          libraries:
+            - whl: ../../../src/dataplatform/dist/*.whl
+          spark_python_task:
+            python_file: ../../../src/jobs/jdbc_incremental_extract.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --bronze-schema=${var.bronze_erp_schema}
+              - --ops-schema=${var.ops_schema}
+              - --target-table=s02_order_lines_jdbc
+              - --jdbc-url=${var.erp_jdbc_url}
+              - --source-table=sales.order_lines
+              - --watermark-column=modified_at
+              - --overlap=5 # minutes: rows committed late with an older modified_at
+              - --partition-column=order_line_id
+              - --lower-bound=1
+              - --upper-bound=50000000 # shapes the ranges only; rows outside are still read
+              - --num-partitions=8
+              - --secret-scope=${var.secret_scope}
+              - --user-secret=erp-sql-user
+              - --password-secret=erp-sql-password
+              - --run-id={{job.run_id}}

@@ -1,0 +1,16 @@
+# Expectation rule set for products (SKUs).
+name: products
+description: Product (SKU) master data from the ERP.
+rules:
+  - name: has_sku
+    constraint: sku IS NOT NULL
+    action: drop
+    description: The business key.
+  - name: positive_pack_volume
+    constraint: pack_volume_l IS NOT NULL AND pack_volume_l > 0
+    action: drop
+    description: Volume per case drives hectolitre reporting; zero would distort every volume KPI.
+  - name: plausible_abv
+    constraint: abv_percent IS NULL OR (abv_percent >= 0 AND abv_percent <= 70)
+    action: warn
+    description: Alcohol by volume; NULL is allowed for non-alcoholic ranges not yet classified.

@@ -1,0 +1,37 @@
+"""Bronze and silver from the source definitions in config/sources (metadata-driven ingestion).
+
+For every enabled definition the shared library (dataplatform.ingestion.metadata_driven) declares
+the bronze table `<bronze_schema>.<source_system>_<name>` (Auto Loader, files as received plus
+audit columns), a changes view and the silver table `<name>` (AUTO CDC on the definition's keys,
+ordered by its `sequence_by`, SCD type 1 or 2). The definition's rule set (config/quality) becomes
+the expectations of the changes view.
+
+Adding a source is a YAML file and a pull request, no code. The library's loader checks every
+definition when the pipeline graph is built, before any data moves. The same rules are written as
+JSON schemas in src/config/schemas, for editors to check the YAML while it is written.
+gold.py reads silver `{{.product_name}}`, the first definition.
+"""
+
+from dataplatform.ingestion.metadata_driven.generator import Settings, register
+from dataplatform.ingestion.metadata_driven.model import load_sources
+from dataplatform.quality.rules import load_rule_set
+from pyspark import pipelines as dp
+
+
+def _setting(key: str) -> str:
+    # `spark` is provided by the pipeline runtime. Settings come from the pipeline `configuration`.
+    return spark.conf.get(key)  # noqa: F821
+
+
+CONFIG_ROOT = _setting("config_root").rstrip("/")
+SOURCES = load_sources(f"{CONFIG_ROOT}/sources")
+# Rule sets are files named after the set (config/quality/<rule_set>.yml).
+RULE_SETS = {name: load_rule_set(f"{CONFIG_ROOT}/quality/{name}.yml") for name in {s.rule_set for s in SOURCES} if name}
+SETTINGS = Settings(
+    bronze_schema=_setting("bronze_schema"),
+    landing_root=_setting("landing_root"),
+    rule_sets=RULE_SETS,
+)
+
+for source in SOURCES:
+    register(dp, spark, source, SETTINGS)  # noqa: F821

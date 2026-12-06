@@ -1,0 +1,9 @@
+# dbt models are Jinja templates ({{ source() }}, {{ ref() }}), not parameterized SQL: this folder
+# overrides the repository's placeholder templater. sqlfluff's jinja templater provides dummy dbt
+# builtins (source, ref, config, var), so linting needs no dbt installation or connection. The other
+# rules come from the repository's .sqlfluff.
+[sqlfluff]
+templater = jinja
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True

@@ -6,7 +6,7 @@ CREATE OR REPLACE TABLE IDENTIFIER(:catalog || '.' || :gold_schema || '.example_
 CLUSTER BY AUTO
 AS
 SELECT
-  CAST(_ingested_at AS DATE) AS order_date,
-  count(*) AS orders
+    cast(_ingested_at AS DATE) AS order_date,
+    count(*) AS orders
 FROM IDENTIFIER(:catalog || '.' || :silver_schema || '.example_orders')
 GROUP BY ALL;

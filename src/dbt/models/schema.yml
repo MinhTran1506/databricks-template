@@ -1,0 +1,37 @@
+version: 2
+
+models:
+  - name: sales_monthly
+    description: >-
+      Monthly orders, order lines, cases, hectolitres and net amount per country, channel, brand and
+      currency. Built by dbt from the s07 star schema. Amounts are per currency, never summed across
+      currencies.
+    columns:
+      - name: calendar_year
+        description: Calendar year of the order date.
+        data_tests:
+          - not_null
+      - name: calendar_month
+        description: Calendar month (1-12) of the order date.
+        data_tests:
+          - not_null
+      - name: country_code
+        description: Country of the outlet version valid on the order date ("Unknown" for unmatched orders).
+      - name: channel
+        description: Sales channel of the outlet version valid on the order date.
+      - name: brand
+        description: Brand of the product ("Unknown" for products the ERP has not sent yet).
+      - name: currency
+        description: Currency of net_amount.
+      - name: orders
+        description: Distinct orders.
+      - name: order_lines
+        description: Order lines.
+        data_tests:
+          - not_null
+      - name: quantity_cases
+        description: Cases ordered.
+      - name: volume_hl
+        description: Volume in hectolitres (cases x pack volume).
+      - name: net_amount
+        description: Net amount in currency.

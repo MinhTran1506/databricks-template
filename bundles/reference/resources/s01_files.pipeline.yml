@@ -1,0 +1,36 @@
+# Scenario 1: files landing in a volume -> bronze streaming tables with Auto Loader
+# (src/pipelines/s01_files_autoloader). CSV, JSON, Parquet and XML; Excel when excel_folder is set.
+resources:
+  pipelines:
+    reference_s01_files:
+      name: ${var.product}_s01_files
+      serverless: true
+      # Bronze is this pipeline's only layer, so the bronze schema is its default schema.
+      catalog: ${var.catalog}
+      schema: ${var.bronze_files_schema}
+      channel: CURRENT
+      root_path: ../../../src/pipelines/s01_files_autoloader
+      libraries:
+        - glob:
+            include: ../../../src/pipelines/s01_files_autoloader/transformations/**
+      # [PREVIEW] Pipeline environment: installs the shared library built by the bundle artifact.
+      environment:
+        dependencies:
+          - ../../../src/dataplatform/dist/*.whl
+      configuration:
+        landing_root: ${var.files_landing}
+        # Terraform layer 30 enables file events on the landing external location.
+        use_managed_file_events: "true"
+        # Folder (below landing_root) of the finance Excel workbooks; empty = no Excel table.
+        excel_folder: ""
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${var.ops_schema}
+        name: ${var.product}_s01_files_event_log
+      budget_policy_id: ${var.budget_policy_id}
+      notifications:
+        - email_recipients: ${var.notification_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+            - on-flow-failure

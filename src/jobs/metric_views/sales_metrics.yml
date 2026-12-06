@@ -1,0 +1,71 @@
+# Metric view sales_metrics: governed sales KPIs over the s07 star schema.
+# Applied by src/jobs/create_metric_views.py, which fills in the gold schema (catalog.schema) of the
+# target environment wherever the gold placeholder appears.
+#
+# Query it with MEASURE(), grouping by any dimension:
+#   SELECT country, channel, MEASURE(volume_hl), MEASURE(net_amount)
+#   FROM <catalog>.<gold>.sales_metrics WHERE currency = 'EUR' GROUP BY ALL
+# Power BI reaches it through DirectQuery with native MEASURE() queries or a wrapper view.
+version: 1.1
+comment: Sales KPIs per order line (cases, hectolitres, net amount) by date, outlet and product.
+source: ${gold}.fact_order_lines
+joins:
+  # Many-to-one only: every fact row has exactly one key in each dimension (inferred or Unknown
+  # member at worst), so no join drops or multiplies rows.
+  - name: dim_outlet
+    source: ${gold}.dim_outlet
+    'on': source.outlet_key = dim_outlet.outlet_key
+  - name: dim_product
+    source: ${gold}.dim_product
+    'on': source.product_key = dim_product.product_key
+  - name: dim_date
+    source: ${gold}.dim_date
+    'on': source.date_key = dim_date.date_key
+dimensions:
+  - name: order_date
+    expr: source.order_date
+    comment: Order date.
+  - name: order_month
+    expr: "DATE_TRUNC('MONTH', source.order_date)"
+    comment: First day of the order month.
+  - name: iso_week
+    expr: "CONCAT(dim_date.iso_year, '-W', LPAD(CAST(dim_date.iso_week AS STRING), 2, '0'))"
+    comment: ISO 8601 week of the order date, e.g. 2026-W02.
+  - name: country
+    expr: dim_outlet.country_code
+    comment: Country of the outlet (ISO 3166-1 alpha-2), as it was on the order date.
+  - name: channel
+    expr: dim_outlet.channel
+    comment: Sales channel of the outlet (on_trade, off_trade, e_commerce), as it was on the order date.
+  - name: outlet
+    expr: dim_outlet.outlet_name
+    comment: Outlet name as it was on the order date; Unknown for outlets the ERP has not sent yet.
+  - name: brand
+    expr: dim_product.brand
+    comment: Brand of the SKU (current attributes).
+  - name: category
+    expr: dim_product.category
+    comment: Beer style or product category of the SKU (lager, ipa, cider, non_alcoholic, ...).
+  - name: currency
+    expr: source.currency
+    comment: Order currency. Filter or group by it whenever you use net_amount.
+measures:
+  - name: order_lines
+    expr: COUNT(1)
+    comment: Number of order lines.
+  - name: orders
+    expr: COUNT(DISTINCT source.order_id)
+    comment: Number of distinct orders.
+  - name: cases
+    expr: SUM(source.quantity_cases)
+    comment: Cases ordered.
+  - name: volume_hl
+    expr: SUM(source.volume_hl)
+    comment: Volume ordered in hectolitres (cases x litres per case / 100).
+  - name: net_amount
+    expr: SUM(source.net_amount)
+    comment: Net amount in the order currency. Amounts in different currencies do not add up; filter or group by currency.
+  - name: net_amount_per_hl
+    # try_divide: NULL instead of a division-by-zero error (serverless SQL runs in ANSI mode).
+    expr: try_divide(MEASURE(net_amount), MEASURE(volume_hl))
+    comment: Net amount per hectolitre, in the order currency (price realisation).

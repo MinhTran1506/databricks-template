@@ -1,3 +1,4 @@
+{{if eq .ingestion_pattern "autoloader" -}}
 """Bronze: landing files of {{.source_system}} loaded incrementally with Auto Loader (append-only, as received).
 
 Only new files are read on each update (Auto Loader keeps the checkpoint). Columns that do not fit
@@ -33,3 +34,60 @@ def bronze():
         # Tie-breaker for silver when two versions of a key carry the same source sequence value.
         .withColumn("_source_file_modified_at", F.col("_metadata.file_modification_time"))
     )
+{{else -}}
+"""Bronze: {{.product_name}} records from the {{.source_system}} REST API, as delivered (raw JSON in `record`).
+
+The `rest_api` Python data source of the shared library (dataplatform.ingestion.rest) pages through
+the API. As a stream it asks only for records changed since the highest `api_incremental_field`
+value it has read; that offset lives in the streaming checkpoint, so each update continues where the
+previous one stopped. Silver types the records (`parse_records`) and keeps the latest version per key.
+
+Prefer a Lakeflow Connect connector when the application has one (no code, managed schema changes
+and deletes); this pattern is for the APIs it does not cover.
+
+[STATUS UNCONFIRMED] The Python Data Source API needs serverless or Databricks Runtime 15.4 LTS and
+above; its documentation carried no release label when this was written (2026-12). Confirm the
+status of the streaming reader before production use. Fallback: the batch reader in a scheduled job
+that appends to bronze (src/pipelines/s03_saas_api/README.md).
+"""
+
+from dataplatform.common.audit import add_audit_columns
+from dataplatform.common.secrets import get_secret
+from dataplatform.ingestion.rest.datasource import RestDataSource
+from pyspark import pipelines as dp
+
+
+def _setting(key: str) -> str:
+    # `spark` is provided by the pipeline runtime. Settings come from the pipeline `configuration`.
+    return spark.conf.get(key)  # noqa: F821
+
+
+spark.dataSource.register(RestDataSource)  # noqa: F821
+
+BRONZE_SCHEMA = _setting("bronze_schema")
+# The token is read from the secret scope when the update runs, never stored in the configuration;
+# the data source redacts option keys containing "token" from plans and the UI.
+SECRET_SCOPE = _setting("secret_scope")
+TOKEN_KEY = _setting("api_token_key")
+API_OPTIONS = {
+    "url": _setting("api_base_url"),
+    "path": _setting("api_path"),
+    "records_path": _setting("api_records_path"),
+    "pagination": _setting("api_pagination"),
+    "since_param": _setting("api_since_param"),
+    # Stay below the API's published rate limit; a 429 is retried after Retry-After anyway.
+    "requests_per_second": _setting("api_requests_per_second"),
+    "incremental_field": _setting("api_incremental_field"),
+}
+
+
+@dp.table(
+    name=f"{BRONZE_SCHEMA}.{{.product_name}}",
+    comment="{{.product_name}} records from the {{.source_system}} API as delivered (raw JSON in `record`), with audit columns.",
+    cluster_by_auto=True,
+)
+def bronze():
+    token = get_secret(SECRET_SCOPE, TOKEN_KEY)
+    records = spark.readStream.format("rest_api").options(**API_OPTIONS, auth_token=token).load()  # noqa: F821
+    return add_audit_columns(records, "{{.source_system}}")
+{{end -}}

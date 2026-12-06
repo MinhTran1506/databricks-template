@@ -1,0 +1,17 @@
+# Shared library of the data platform, built as a wheel with uv and deployed as a bundle artifact:
+#   cd src/dataplatform && uv build --wheel --clear --out-dir dist   (the bundles' `artifacts` build command)
+# Pure DataFrame functions and small frameworks used by pipelines and jobs; no I/O at import time.
+[project]
+name = "dataplatform"
+version = "0.1.0"
+description = "Shared helpers for Lakeflow pipelines and jobs: config, audit columns, data quality, ingestion, CDC, backfill, reconciliation."
+readme = "README.md"
+requires-python = ">=3.12" # serverless environment 6 runs Python 3.12
+# PySpark is provided by the Databricks runtime and is NOT a dependency (installing it on
+# serverless would shadow Databricks Connect). Keep this list short: every entry is installed on
+# every pipeline and job that uses the wheel.
+dependencies = ["pyyaml>=6"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"

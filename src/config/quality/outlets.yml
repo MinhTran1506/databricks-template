@@ -1,0 +1,20 @@
+# Expectation rule set for outlets (the bars, restaurants and shops that buy from us).
+name: outlets
+description: Outlet master data from the CRM.
+rules:
+  - name: has_outlet_id
+    constraint: outlet_id IS NOT NULL
+    action: drop
+    description: The business key; rows without it cannot be tracked over time.
+  - name: has_name
+    constraint: outlet_name IS NOT NULL AND trim(outlet_name) <> ''
+    action: warn
+    description: Nameless outlets are kept (orders reference them) but reported to the data steward.
+  - name: known_channel
+    constraint: channel IN ('on_trade', 'off_trade', 'wholesale', 'e_commerce')
+    action: warn
+    description: Channel drives route-to-market reporting.
+  - name: valid_country
+    constraint: country_code IS NOT NULL AND length(country_code) = 2
+    action: drop
+    description: ISO 3166-1 alpha-2; tax and excise rules depend on it.

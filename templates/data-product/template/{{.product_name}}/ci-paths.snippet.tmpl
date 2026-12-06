@@ -2,3 +2,9 @@
 # deploys and tests this bundle; bundles/_shared/** changes trigger every bundle.
 - bundles/{{.domain}}/{{.product_name}}/**
 - bundles/_shared/**
+{{- if or (eq .ingestion_pattern "jdbc") (eq .ingestion_pattern "rest") (eq .ingestion_pattern "metadata-driven")}}
+- src/dataplatform/** # the shared library this product installs
+{{- end}}
+{{- if eq .ingestion_pattern "jdbc"}}
+- src/jobs/jdbc_incremental_extract.py # the extract task's script
+{{- end}}

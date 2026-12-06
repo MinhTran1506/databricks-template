@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "source.schema.json",
+  "title": "File source definition",
+  "description": "One landing-file source of a metadata-driven pipeline (src/config/sources/*.yml), loaded by dataplatform.ingestion.metadata_driven.",
+  "type": "object",
+  "required": ["name", "source_system", "format", "path", "keys", "sequence_by"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Silver table name; must equal the file name."},
+    "description": {"type": "string"},
+    "source_system": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Prefix of the bronze table: <source_system>_<name>."},
+    "format": {"enum": ["csv", "json", "xml", "excel", "parquet", "avro", "orc", "text", "binaryFile"]},
+    "path": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]*$", "not": {"pattern": "(^|/)[.][.](/|$)"}, "description": "Folder below the pipeline's landing_root."},
+    "options": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}, "description": "Extra Auto Loader / format options."},
+    "schema_hints": {"type": "string", "description": "cloudFiles.schemaHints, e.g. 'outlet_id STRING, opened_on DATE'."},
+    "schema_evolution_mode": {"enum": ["addNewColumns", "none", "rescue", "failOnNewColumns"]},
+    "keys": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}},
+    "sequence_by": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Column that orders versions of a key."},
+    "scd_type": {"enum": [1, 2], "default": 1},
+    "track_history_except": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}, "description": "SCD2 only: columns whose changes do not open a new version."},
+    "rule_set": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Name of a rule set in src/config/quality."},
+    "enabled": {"type": "boolean", "default": true}
+  },
+  "allOf": [
+    {"if": {"properties": {"format": {"const": "xml"}}}, "then": {"required": ["options"], "properties": {"options": {"required": ["rowTag"]}}}},
+    {"if": {"properties": {"format": {"const": "excel"}}}, "then": {"properties": {"schema_evolution_mode": {"const": "none"}}}},
+    {"if": {"required": ["track_history_except"]}, "then": {"required": ["scd_type"], "properties": {"scd_type": {"const": 2}}}}
+  ]
+}

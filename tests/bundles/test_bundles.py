@@ -6,7 +6,7 @@ import importlib.util
 
 import pytest
 
-from conftest import REPO_ROOT, TARGETS, bundle_dirs, personal_schema_violations, plan, validate
+from bundle_support import REPO_ROOT, TARGETS, bundle_dirs, personal_schema_violations, plan, validate
 
 _spec = importlib.util.spec_from_file_location(
     "check_bundle_conformance", REPO_ROOT / "ci" / "scripts" / "check_bundle_conformance.py"
@@ -79,3 +79,33 @@ def test_automation_is_paused_in_test_and_active_in_prod(cli, repo, bundle):
     assert [s for s in test_states if s[1] != "PAUSED"] == []
     prod_states = _pause_states(validate(cli, repo / bundle, "prod"))
     assert [s for s in prod_states if s[1] == "PAUSED"] == []
+
+
+def _job_plan(parameters: list[str], job: str = "j") -> dict:
+    """A dev plan with one personal schema and one job task passing `parameters`."""
+    task = {"task_key": "t", "spark_python_task": {"python_file": "x.py", "parameters": parameters}}
+    return {
+        "resources.schemas.dev_ops": {"new_state": {"value": {"name": "dev_dev_user_ops"}}},
+        f"resources.jobs.{job}": {"new_state": {"value": {"tasks": [task]}}},
+    }
+
+
+@pytest.mark.parametrize(
+    ("parameter", "problems"),
+    [
+        ("--ops-schema=dev_dev_user_ops", 0),
+        ("--ops-schema=ops", 1),  # a script argument writing to the shared schema
+        ("--schema=ops", 1),
+        ("--source-schema=dbo", 0),  # a schema of the source database
+        ("--catalog=dev_sales", 0),
+    ],
+)
+def test_personal_schema_check_reads_script_arguments(parameter, problems):
+    """Jobs pass schemas to scripts as `--<x>-schema=<name>` strings, not as YAML fields."""
+    assert len(personal_schema_violations(_job_plan([parameter]))) == problems
+
+
+def test_dq_collector_searches_the_shared_ops_schema_name():
+    """Its --ops-schema is a name pattern to search (ops and *_ops), not a schema it writes to."""
+    assert personal_schema_violations(_job_plan(["--ops-schema=ops"], job="dq_collector")) == []
+    assert personal_schema_violations(_job_plan(["--schema=observability"], job="dq_collector"))

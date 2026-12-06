@@ -1,0 +1,24 @@
+# dbt project of {{.domain}}.{{.product_name}}: reporting models on the gold table(s) the pipeline
+# publishes, run by the dbt task of resources/{{.product_name}}_dbt.job.yml. New ingestion and
+# silver logic belongs in the pipeline (incremental, expectations, AUTO CDC); dbt builds batch SQL
+# on a SQL warehouse. Lint from this folder: `uv run sqlfluff lint .` (jinja templater, .sqlfluff).
+name: {{.domain}}_{{.product_name}}
+version: "1.0.0"
+profile: {{.domain}}_{{.product_name}}
+require-dbt-version: [">=1.10.0", "<2.0.0"]
+
+model-paths: ["models"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages", "logs"]
+
+models:
+  {{.domain}}_{{.product_name}}:
+    +materialized: table
+    # Same table conventions as the pipelines: automatic liquid clustering, and no OPTIMIZE after
+    # each run because predictive optimization maintains managed tables.
+    +auto_liquid_cluster: true
+    +skip_optimize: true
+    # Model and column descriptions (models/schema.yml) become Unity Catalog comments.
+    +persist_docs:
+      relation: true
+      columns: true

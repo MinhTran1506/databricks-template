@@ -1,0 +1,29 @@
+# Expectation rule set for order lines (silver). Used by s06_silver and the metadata-driven pipeline.
+#
+# action: warn (keep the row, count the violation), drop (remove the row; s06 also writes it to the
+# quarantine table), fail (stop the update: the data would be wrong for everyone downstream).
+# Write constraints NULL-explicitly (`x IS NOT NULL AND x > 0`): a constraint that evaluates to NULL
+# is then never ambiguous, in the pipeline or in the quarantine split.
+name: orders
+description: Order lines from the ERP, one row per order and line number.
+rules:
+  - name: has_order_key
+    constraint: order_id IS NOT NULL AND line_number IS NOT NULL
+    action: drop
+    description: Without its key a line cannot be merged or reconciled.
+  - name: has_outlet
+    constraint: outlet_id IS NOT NULL
+    action: drop
+    description: Every order belongs to an outlet (late outlets get an inferred member in gold).
+  - name: positive_quantity
+    constraint: quantity_cases IS NOT NULL AND quantity_cases > 0
+    action: drop
+    description: Returns are separate documents; zero or negative quantities are entry errors.
+  - name: known_currency
+    constraint: currency IN ('EUR', 'USD', 'GBP')
+    action: warn
+    description: Other currencies are valid but not yet converted in gold (<<FILL_ME>> your currencies).
+  - name: plausible_order_date
+    constraint: order_date IS NOT NULL AND order_date >= DATE'2000-01-01' AND order_date <= current_date() + INTERVAL 1 DAY
+    action: fail
+    description: A date outside this range means a broken extract (wrong format or time zone), not a bad row.

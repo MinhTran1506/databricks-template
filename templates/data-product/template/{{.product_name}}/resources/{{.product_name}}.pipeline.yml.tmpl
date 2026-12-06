@@ -1,6 +1,12 @@
 # Lakeflow Spark Declarative Pipeline of the product, on serverless compute.
 {{- if eq .ingestion_pattern "autoloader"}}
 # bronze_{{.source_system}}.{{.product_name}} (Auto Loader, append-only) -> silver.{{.product_name}} (latest version per key)
+{{- else if eq .ingestion_pattern "jdbc"}}
+# bronze_{{.source_system}}.{{.product_name}} (appended by the extract task of the job) -> silver.{{.product_name}} (latest version per key)
+{{- else if eq .ingestion_pattern "rest"}}
+# bronze_{{.source_system}}.{{.product_name}} (REST API data source, raw records) -> silver.{{.product_name}} (latest version per key)
+{{- else if eq .ingestion_pattern "metadata-driven"}}
+# Per definition in config/sources: bronze_{{.source_system}}.<source_system>_<name> -> silver.<name> (here {{.product_name}})
 {{- else if eq .ingestion_pattern "lakeflow-connect"}}
 # bronze_{{.source_system}}.<source table> (Lakeflow Connect) -> silver.{{.product_name}} (cleansed)
 {{- else}}
@@ -23,6 +29,13 @@ resources:
       libraries:
         - glob:
             include: ../src/pipeline/transformations/**
+{{- if or (eq .ingestion_pattern "rest") (eq .ingestion_pattern "metadata-driven")}}
+      # [PREVIEW] Pipeline environment: installs the shared library (src/dataplatform) built by the
+      # bundle artifact.
+      environment:
+        dependencies:
+          - ../../../../src/dataplatform/dist/*.whl
+{{- end}}
       # Read in code with spark.conf.get(...): one definition for every environment.
       configuration:
         key_column: {{.key_column}}
@@ -33,6 +46,33 @@ resources:
         bronze_schema: ${var.bronze_schema}
         landing_path: ${var.landing_path}
         source_format: ${var.source_format}
+{{- else if eq .ingestion_pattern "jdbc"}}
+        sequence_column: {{.sequence_column}}
+        bronze_schema: ${var.bronze_schema}
+{{- else if eq .ingestion_pattern "rest"}}
+        # Silver's column names (snake_case, after standardize_columns).
+        sequence_column: {{.sequence_column}}
+        bronze_schema: ${var.bronze_schema}
+        # The token is read from the secret scope when the update runs (key {{.source_system}}-api-token).
+        secret_scope: ${var.secret_scope}
+        api_token_key: {{.source_system}}-api-token
+        api_base_url: ${var.api_base_url}
+        api_path: /{{.product_name}} # <<FILL_ME>> resource path of the records
+        api_records_path: data # <<FILL_ME>> where the records list sits in the response body
+        # The API's paging scheme (dataplatform.ingestion.rest.pagination). <<FILL_ME>>
+        api_pagination: '{"type": "cursor", "cursor_param": "cursor", "cursor_path": "next_cursor"}'
+        # The record field the stream's offset follows, spelled as the API sends it (updatedAt,
+        # LastModified...): a record without it is never read. <<FILL_ME>>
+        api_incremental_field: {{.sequence_column}}
+        # Query parameter for "changed since" (value: the highest api_incremental_field read so far). <<FILL_ME>>
+        api_since_param: updated_since
+        api_requests_per_second: "2" # stay below the API's rate limit
+{{- else if eq .ingestion_pattern "metadata-driven"}}
+        bronze_schema: ${var.bronze_schema}
+        # Source paths in the definitions are relative to the domain's landing volume.
+        landing_root: ${var.landing_root}
+        # Source definitions (config/sources) and rule sets (config/quality) of this bundle.
+        config_root: ${workspace.file_path}/config
 {{- else if eq .ingestion_pattern "lakeflow-connect"}}
         source_table: ${var.bronze_schema}.${var.source_table}
 {{- else}}
