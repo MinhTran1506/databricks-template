@@ -17,7 +17,7 @@ infra/
 ├── layers/                  root modules, applied in order, one state file each
 │   ├── 00-bootstrap/        state storage + CI identities (once per company)
 │   ├── 10-azure-foundation/ resource group, VNet, private DNS, ADLS, Key Vault, access connector, logs
-│   ├── 15-account-global/   account-wide singletons (legacy-features setting, optional metastore)
+│   ├── 15-account-global/   account-wide singletons (optional metastores)
 │   ├── 20-databricks-account/ workspace, metastore attachment, SPs/groups, serverless network, usage policies
 │   └── 30-databricks-workspace/ UC storage/catalogs/grants, connections, secrets, policies, warehouses, settings
 └── envs/                    values only (no logic): _global/, dev/, test/, prod/
@@ -87,7 +87,7 @@ network policies and service principals are account-level APIs. An account admin
 change any environment's account-level objects; Azure resources and state stay isolated per
 environment (subscription RBAC, one state container each). Mitigations: protect the CI environments of
 all three Terraform SPs with required reviewers, and review the account audit log
-(`system.access.audit`, `service_name = 'accounts'`). Stricter alternative: run layers 15/20 for all
+([PUBLIC PREVIEW] `system.access.audit`, `service_name = 'accounts'`). Stricter alternative: run layers 15/20 for all
 environments under one account-admin identity with prod-grade approvals, and give the per-environment
 SPs only workspace admin (move `restrict_workspace_admins` to that identity's runs).
 
@@ -164,15 +164,18 @@ for LAYER in 10-azure-foundation 20-databricks-account 30-databricks-workspace; 
   terraform -chdir=infra/layers/$LAYER apply tfplan
 done
 
-# account-wide singletons: apply right after the FIRST environment's layer 20, before the other
-# environments, so their workspaces are created without legacy features (the setting only affects
-# workspaces created afterwards; layer 30 settings cover the first one)
+# account-wide singletons: only metastores you declare (accounts without automatic enablement);
+# with the default (none) it plans nothing. Declared metastores go before the first layer 20,
+# which attaches them (layer 20 variable `metastore.metastore_id`).
 terraform -chdir=infra/layers/15-account-global init -reconfigure \
   -backend-config=../../envs/_global/backend.hcl -backend-config="key=_global/15-account-global.tfstate"
 terraform -chdir=infra/layers/15-account-global apply -var-file=../../envs/_global/15-account-global.tfvars
 ```
 
-Order for a new company: dev 10 → dev 20 → 15 → dev 30 → test 10/20/30 → prod 10/20/30. Governed tags and
+Order for a new company: (15, only with declared metastores) → dev 10/20/30 → test 10/20/30 → prod 10/20/30.
+New workspaces start without legacy features (DBFS root and mounts, Hive metastore): the account
+setting that controlled this is deprecated and locked on since 2026-10-08, and layer 30 closes them
+per workspace (`disable_legacy_dbfs`, `disable_legacy_access`). Governed tags and
 system-table grants appear once prod layer 30 is applied (`manage_shared_objects = true`); if your
 account already has governed tags with the same keys (e.g. `data_classification`), import them first
 with an `import` block (`to = module.governed_tags[0].databricks_tag_policy.this["<key>"]`, `id = "<key>"`).
@@ -185,9 +188,9 @@ the Azure CLI session. In CI the pipelines use OIDC (`ARM_USE_OIDC=true`, no sec
 | Step | Why | How |
 |---|---|---|
 | Approve serverless private endpoints | Azure requires the storage owner to approve NCC endpoints | `terraform output ncc_pending_approvals` in layer 20, then approve in the portal (Storage account → Networking → Private endpoint connections) or with `az network private-endpoint-connection approve` |
-| Confirm the egress policy | `serverless_network_policy` starts in `DRY_RUN` | query `system.access.outbound_network` for denied destinations, add them, then set `enforcement_mode = "ENFORCED"` |
+| Confirm the egress policy | `serverless_network_policy` starts in `DRY_RUN` | query `system.access.outbound_network` ([PUBLIC PREVIEW]) for denied destinations, add them, then set `enforcement_mode = "ENFORCED"` |
 | Check the browser-auth endpoint | one workspace per region and private DNS zone hosts the `browser_authentication` endpoint; deleting that workspace breaks SSO for the others | keep `create_browser_authentication_endpoint = true` in exactly one long-lived environment |
-| Check the Key Vault-backed secret scope (first apply) | creating an `AZURE_KEYVAULT` scope needs an Entra token of an identity with Key Vault Contributor, Contributor or Owner on the vault; layer 00 gives the Terraform SP Contributor on the environment subscription, which covers it. Validate once in a sandbox: some tenants still reject service principals here | if layer 30 fails on `databricks_secret_scope`, a platform admin with Contributor on the vault creates the scope once (`databricks secrets create-scope keyvault --scope-backend-type AZURE_KEYVAULT --resource-id <vault id> --dns-name <vault uri>`) and you `import` it (`to = module.secret_scopes.databricks_secret_scope.this["keyvault"]`, `id = "keyvault"`) |
+| Check the Key Vault-backed secret scope (first apply) | creating an `AZURE_KEYVAULT` scope needs an Entra token of an identity with Key Vault Contributor, Contributor or Owner on the vault; layer 00 gives the Terraform SP Contributor on the environment subscription, which covers it. Validate once in a sandbox: some tenants still reject service principals here | if layer 30 fails on `databricks_secret_scope`, a platform admin with Contributor on the vault creates the scope once (`databricks secrets create-scope --json @<scope-file> --profile <your-profile>`, the JSON as in [troubleshooting](../docs/troubleshooting.md): `scope` `keyvault`, `scope_backend_type` `AZURE_KEYVAULT`, `backend_azure_keyvault` with the vault's `resource_id` and `dns_name`) and you `import` it (`to = module.secret_scopes.databricks_secret_scope.this["keyvault"]`, `id = "keyvault"`) |
 
 ### 5. Values for the bundles
 

@@ -159,35 +159,41 @@ The conformance check (`python ci/scripts/check_bundle_conformance.py <validate.
 - mandatory tags `cost_center`, `domain`, `product`, `owner`, `environment`, `data_classification`
   (set once in `_shared/targets.yml` `presets.tags`);
 - serverless by default: a classic job cluster or classic pipeline needs a `classic_compute_reason` tag;
-- every pipeline publishes an `event_log`;
-- no Terraform-owned resource types.
+- a job with serverless tasks sets its performance mode
+  (`performance_target: ${var.performance_target}`);
+- every pipeline publishes an `event_log` (Lakeflow Connect gateways are exempt from this and the
+  serverless rule);
+- no Terraform-owned resource types, and schemas only in dev (the personal schemas);
+- with `--require-budget-policy`, a `budget_policy_id`: opt in once usage policies
+  ([PUBLIC PREVIEW]) are set per environment (layer 20 `usage_policies`).
 
 ## Adopting existing jobs and pipelines
 
-Jobs created by hand (or by a migration tool) can be brought under a bundle without recreating them,
-which keeps their run history:
+Jobs and pipelines created by hand (or by a migration tool) can be brought under a bundle without
+recreating them: a job keeps its ID and run history, a pipeline its tables. In short
+([adopt an existing job](../docs/how-to/adopt-existing-job.md) has the steps, their order and who
+runs them):
 
-```bash
-# 1. Generate YAML (and download the sources) from the existing object and bind it to the bundle.
-databricks bundle generate job --existing-job-id <job_id> --key <job_key> \
-  --download-spark-python-files --bind -t prod
-databricks bundle generate pipeline --existing-pipeline-id <pipeline_id> --key <pipeline_key> --bind -t prod
-# (also: bundle generate dashboard | alert | app)
+- **Generate** the YAML from the existing object, without `--bind`:
 
-# 2. Or bind a resource you already wrote YAML for.
-databricks bundle deployment bind <resource_key> <job_or_pipeline_id> -t prod
+  ```bash
+  databricks bundle generate job --existing-job-id <job_id> --key <job_key> \
+    --download-spark-python-files
+  databricks bundle generate pipeline --existing-pipeline-id <pipeline_id> --key <pipeline_key>
+  # (also: bundle generate dashboard | alert | app)
+  ```
 
-# 3. Check: the plan must show "update" (or no change), never "delete" + "create".
-databricks bundle plan -t prod
-```
-
-- `bundle generate job` writes the whole job definition, but downloads only notebooks and (with
-  `--download-spark-python-files`) Python files. Wheels, SQL files and dbt projects that live
-  elsewhere must be added to the bundle by hand.
-- Bind per target: the object you bind in prod is the prod job. Dev copies are created fresh.
-- Align the generated YAML with the conventions (shared variables, tags, serverless environments)
-  before the first deploy. `bundle plan` shows exactly which fields will change.
-- `bundle deployment unbind <resource_key>` releases a resource without deleting it.
+  It writes the whole definition but downloads only notebooks and (with
+  `--download-spark-python-files`) Python files; wheels, SQL files and dbt projects that live
+  elsewhere are added by hand. Align the YAML with the conventions (shared variables, tags,
+  serverless environments, performance mode) before the pull request.
+- **Bind** in test or prod only through the `bundle-bind` workflow (Azure DevOps: pipeline), which
+  runs `ci/scripts/bundle-bind.sh` from `main` as the target's deploy service principal. The
+  deployment state lives under the deploying identity's `root_path` (`_shared/targets.yml`): a
+  bind with your own profile lands in your folder, and the next CI deployment creates a second
+  job. The plan it prints must show `update` (or no change) for the key, never `create` or
+  `delete`. Dev has no binds: each engineer's deploy creates a fresh copy.
+- **Release** a resource without deleting it: the same workflow with the resource ID `unbind`.
 
 ## Resource library
 

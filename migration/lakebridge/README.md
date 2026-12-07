@@ -53,7 +53,8 @@ databricks labs lakebridge transpile \
   --input-source <exported code> \
   --output-folder <converted code> \
   --error-file-path <reports>/transpile-errors.log \
-  --catalog-name <dev catalog> --schema-name <scratch schema>
+  --catalog-name <dev catalog> --schema-name <scratch schema> \
+  --profile <dev profile>
 ```
 
 - [transpile/config.yml](transpile/config.yml) holds the same settings, as `install-transpile`
@@ -62,8 +63,9 @@ databricks labs lakebridge transpile \
   generates Databricks SQL; folder `databricks-morph-plugin`) or BladeBridge (pattern-based; folder
   `bladebridge`), both under `~/.databricks/labs/remorph-transpilers/`. Start with Morpheus for
   Synapse code; compare with BladeBridge on the files Morpheus reports as errors.
-- Validation is on by default: each converted statement is compiled on the workspace against
-  `--catalog-name`/`--schema-name`. Keep it on, and use a dev catalog.
+- Validation is on by default: each converted statement is compiled on the workspace of
+  `--profile` against `--catalog-name`/`--schema-name`. Keep it on, and use a dev profile and a
+  dev catalog.
 - The error file is the review list. Every converted object is then reviewed against the
   [Synapse examples](../synapse/README.md) and parameterized (`USE CATALOG IDENTIFIER(:catalog)`)
   before it enters a bundle.

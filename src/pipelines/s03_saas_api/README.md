@@ -10,7 +10,7 @@ source of the shared library (`dataplatform.ingestion.rest`):
 | `s03_orders` | streaming table, AUTO CDC SCD 1 | latest version of each order, ordered by `updated_at` |
 
 **Use when** the application has a REST API and no Lakeflow Connect connector. Check the connector
-list first (Salesforce, Dynamics 365, ServiceNow, Workday, SharePoint, NetSuite, Google Analytics...):
+list first (Salesforce, Dynamics 365, ServiceNow, Workday Reports, SharePoint, NetSuite, Google Analytics...):
 a connector handles schema changes, deletes and API limits without code.
 
 **Avoid when** it is a one-off pull (a plain job with the library's `RestClient` is enough), the API

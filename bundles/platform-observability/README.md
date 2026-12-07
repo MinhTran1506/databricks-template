@@ -5,7 +5,7 @@ platform team. It deploys:
 
 | Resource | What it does |
 |---|---|
-| job `observability_views` | creates the system-table views below in `<env>_platform.observability` (daily, and by CI after each deploy) |
+| job `observability_views` | creates the system-table views below in `<env>_platform.observability` (daily; after changing a view, run it with `databricks bundle run observability_views`) |
 | job `dq_collector` | hourly: collects the expectation results of every published pipeline event log into `dq_expectation_results`, then creates the `v_dq_*` views (see [Data quality](#data-quality)) |
 | dashboard `platform_overview` | **Cost** page: trend by Databricks product, cost by domain and environment, untagged cost. **Reliability** page: job failures, pipeline updates, SQL warehouse queueing. **Data quality** page: expectation failures per day by domain (a record failing two expectations counts twice), expectations failing now. Global environment and domain filters |
 | alert `job_failures` | failed / errored / timed-out job runs in the last 24 hours (hourly) |
@@ -14,7 +14,7 @@ platform team. It deploys:
 
 | View | Grain | Source |
 |---|---|---|
-| `v_cost_daily` | day × workspace × SKU × product × workload × cost tags; usage and list-price cost (USD) | `system.billing.usage`, `system.billing.list_prices` |
+| `v_cost_daily` | day × workspace × SKU × product × workload × cost tags; usage and list-price cost (USD) | `system.billing.usage`, `system.billing.list_prices`, `system.lakeflow.jobs`, `system.lakeflow.pipelines` |
 | `v_untagged_cost` | same, only usage missing a mandatory tag, with the missing tag names | same |
 | `v_job_runs` | one row per job run, outcome of the last attempt, duration, job tags (90 days) | `system.lakeflow.job_run_timeline`, `system.lakeflow.jobs` |
 | `v_job_failures` | failed runs with failed task keys (30 days) | + `system.lakeflow.job_task_run_timeline` |
@@ -45,15 +45,19 @@ anomaly detection) is a separate, table-level feature; this page covers the pipe
 
 ## How access works
 
-- System tables are readable only by the identities in Terraform layer 30 `system_table_readers`
-  (plus the run service principal, added automatically).
+- System tables are readable only by the identities in layer 30 `system_table_readers` of the
+  managing environment (prod), plus prod's run service principal, added automatically. That list
+  also holds the test run service principal and, for dev, the engineers' group: system-table grants
+  are made from prod only.
 - The views are created by the job, so in test and prod they are **owned by the run service principal**.
 - A view runs with its owner's privileges on the tables it reads. Dashboard viewers therefore need
   `SELECT` on the views only, never on `system.*`.
-- Grant the views to readers with Terraform (layer 30 grants on the `platform` catalog / `observability` schema).
+- Grant the views to readers with Terraform: `grants` on the `observability` entry of the platform
+  domain's `extra_schemas` (layer 30). Without it, only the platform engineers group reads them.
 - The dashboard uses `embed_credentials: false`: every viewer queries with their own permissions.
 - In dev, the views are created by and owned by the developer, so developing this bundle needs
-  system-table access (add the platform engineers to `system_table_readers` in dev).
+  system-table access (add the platform engineers' group to `system_table_readers` in the prod
+  tfvars).
 
 ## Things to know
 
@@ -65,9 +69,13 @@ anomaly detection) is a separate, table-level feature; this page covers the pipe
   trends, shares and alerts, not for invoice reconciliation (use the Azure cost export for that).
 - **Latency:** billing records arrive within about 12 hours, lakeflow and query records within about
   1 hour. The cost alerts therefore check *yesterday*, at 14:00 in `timezone`.
-- **Cost tags** come from the mandatory bundle tags (`_shared/targets.yml`) on jobs and pipelines,
-  from usage policies on serverless notebooks, from cluster tags (Terraform cluster policies) and
-  from warehouse tags (Terraform). `v_untagged_cost` shows what is left.
+- **Cost tags** come from the usage record first: cluster tags (Terraform cluster policies) on
+  classic compute, warehouse tags (Terraform), and the usage policy's tags on serverless usage
+  ([PUBLIC PREVIEW]). Serverless usage does not carry the job's or the pipeline's own tags, so
+  `v_cost_daily` and `v_untagged_cost` fall back to the latest tags of the job (`job_id`) and then
+  of the pipeline (`dlt_pipeline_id`) in `system.lakeflow`: the mandatory bundle tags
+  (`_shared/targets.yml`). `system.lakeflow` holds this region's workspaces only, so usage of
+  another region keeps the usage record's tags. `v_untagged_cost` shows what is left.
 - **Statement text** of SQL queries is deliberately not exposed (it can contain personal data).
 - **Views and names:** a view body cannot contain query parameters. The system-table views are
   self-contained (they read `system.*` only). The `v_dq_*` views read this schema's tables by

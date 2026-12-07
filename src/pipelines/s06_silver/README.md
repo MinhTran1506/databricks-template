@@ -35,8 +35,9 @@ after `reference_s01_files`.
   change is a pull request, not a code change.
 - **Corrections replace, they do not append.** The second seed batch corrects SO-1002 line 1 (25 ->
   20 cases); AUTO CDC keeps the later `modified_at`, ties broken by the landing file's time.
-- **Expectations belong on streaming tables.** On a materialized view they force a full recompute
-  on every refresh.
+- **Expectations belong on streaming tables**, where `drop` rows reach the quarantine as they
+  arrive. A materialized view with expectations still refreshes incrementally, except when it reads
+  a view that has expectations or has a `drop` expectation and `NOT NULL` columns.
 - **Row tracking** is on for `s06_order_lines` so the s07 materialized views refresh incrementally.
 - Reprocess one table after a rule change: `databricks bundle run reference_s06_silver
   --full-refresh s06_order_lines -t dev` (re-reads bronze; the quarantine keeps its history unless

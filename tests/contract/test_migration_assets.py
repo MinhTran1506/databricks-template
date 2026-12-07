@@ -331,6 +331,7 @@ GUIDES = REPO_ROOT / "docs" / "migration"
 def test_guides_and_cutover_templates_exist():
     assert sorted(path.name for path in GUIDES.glob("*.md")) == [
         "adf-mapping.md",
+        "index.md",  # the section page of the documentation site
         "phased-approach.md",
         "reconciliation.md",
         "synapse-mapping.md",

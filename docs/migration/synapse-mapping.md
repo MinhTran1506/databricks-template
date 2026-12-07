@@ -68,7 +68,7 @@ pass of the conversion; review its output against these examples.
 | `date` | `DATE` | |
 | `datetime`, `datetime2`, `smalldatetime` | `TIMESTAMP` | `TIMESTAMP` is an instant (shown in the session time zone, UTC on serverless by default); [PREVIEW] `TIMESTAMP_NTZ` keeps wall-clock values (Public Preview). `datetime2(7)` has 100 ns precision, Databricks microseconds. |
 | `datetimeoffset` | `TIMESTAMP` | The instant is kept, the offset is not: keep it in a separate column if reports need it. Lakehouse Federation does not list the type: read it through a Synapse view that converts it (`CAST(SWITCHOFFSET(col, '+00:00') AS datetime2)` for the UTC instant, `DATEPART(TZOFFSET, col)` for the offset). |
-| `time` | `STRING` (`HH:mm:ss`) or seconds as `INT` | Lakehouse Federation reads it as a `TIMESTAMP` (with a date part): convert it in the load or in a Synapse view. [STATUS UNCONFIRMED] newer runtimes may offer a `TIME` type; check the data types page of your runtime before using it. |
+| `time` | `STRING` (`HH:mm:ss`) or seconds as `INT` | Lakehouse Federation reads it as a `TIMESTAMP` (with a date part): convert it in the load or in a Synapse view. [BETA] The `TIME` type exists from Databricks Runtime 18 LTS and on Databricks SQL; keep `STRING` or `INT` until it is generally available. |
 | `uniqueidentifier` | `STRING` | |
 | `binary`, `varbinary` | `BINARY` | |
 

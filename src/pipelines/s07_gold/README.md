@@ -50,9 +50,10 @@ compute.
   currency and `net_amount` in the metric view says to filter or group by currency.
 - **Refresh.** Materialized views refresh incrementally when the engine can (row tracking is on in
   `s06_order_lines`), otherwise fully; the event log records which (`planning_information` events).
-  Window functions (dimension versions) force full refreshes of the dimensions, which are small.
-  [BETA] `REFRESH POLICY INCREMENTAL STRICT` makes a refresh fail instead of recomputing fully;
-  consider it for large facts once it is generally available.
+  The dimension versions use window functions partitioned by their key, which the engine can also
+  refresh incrementally. `REFRESH POLICY INCREMENTAL STRICT` makes a refresh fail instead of
+  recomputing fully; consider it for large facts where a silent full recompute would be a cost
+  incident (the fact view's range join may not be incrementalizable, so the views keep `AUTO`).
 
 ## Power BI
 

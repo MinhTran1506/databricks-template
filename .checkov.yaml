@@ -1,5 +1,5 @@
 # Checkov configuration for infra/. Every skip below is a deliberate, documented decision;
-# see docs/reference/security-exceptions.md (Phase 7). Add new skips only with a justification.
+# see docs/reference/security-exceptions.md. Add a skip only with a reason, and a row on that page.
 framework:
   - terraform
 directory:
