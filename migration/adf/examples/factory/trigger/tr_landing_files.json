@@ -1,0 +1,24 @@
+{
+    "name": "tr_landing_files",
+    "properties": {
+        "type": "BlobEventsTrigger",
+        "runtimeState": "Started",
+        "pipelines": [
+            {
+                "pipelineReference": {
+                    "referenceName": "pl_landing_files",
+                    "type": "PipelineReference"
+                },
+                "parameters": {}
+            }
+        ],
+        "typeProperties": {
+            "blobPathBeginsWith": "/landing/blobs/crm/outlets/",
+            "ignoreEmptyBlobs": true,
+            "scope": "<<FILL_ME>>",
+            "events": [
+                "Microsoft.Storage.BlobCreated"
+            ]
+        }
+    }
+}

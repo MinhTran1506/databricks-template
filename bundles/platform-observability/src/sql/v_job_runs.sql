@@ -6,7 +6,7 @@
 -- slices without an outcome have a NULL ordering value and are ignored).
 -- system.lakeflow.jobs is a slowly changing dimension: take the latest row per job.
 
-CREATE OR REPLACE VIEW IDENTIFIER(:catalog || '.' || :schema || '.v_job_runs')
+CREATE OR REPLACE VIEW IDENTIFIER(:catalog).IDENTIFIER(:schema).v_job_runs
 COMMENT 'One row per job run in the last 90 days: outcome of the last attempt, duration, job name and tags. Source: system.lakeflow.'
 AS
 WITH jobs AS (

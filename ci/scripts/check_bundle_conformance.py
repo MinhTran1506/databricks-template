@@ -50,6 +50,22 @@ def _task_is_classic(task: dict) -> bool:
     return bool(inner) and _task_is_classic(inner)
 
 
+# Tasks whose serverless compute follows the job's performance mode (Learn, "Choose a performance
+# mode for serverless jobs and pipelines"). A pipeline task runs the pipeline on its own serverless
+# compute in the job's mode, even when the job's other tasks run on classic clusters.
+SERVERLESS_TASK_TYPES = ("notebook_task", "spark_python_task", "python_wheel_task", "spark_jar_task", "dbt_task")
+
+
+def _runs_serverless(task: dict) -> bool:
+    inner = task.get("for_each_task", {}).get("task")
+    if inner:
+        return _runs_serverless(inner)
+    if "pipeline_task" in task:
+        return True
+    on_cluster = task.get("job_cluster_key") or task.get("new_cluster") or task.get("existing_cluster_id")
+    return not on_cluster and any(kind in task for kind in SERVERLESS_TASK_TYPES)
+
+
 def _job_is_classic(job: dict) -> bool:
     if job.get("job_clusters"):
         return True
@@ -84,6 +100,12 @@ def check(config: dict, target: str, require_budget_policy: bool = False) -> lis
         if _job_is_classic(job) and not tags.get(CLASSIC_REASON_TAG):
             violations.append(
                 f"job {key}: classic compute needs tag '{CLASSIC_REASON_TAG}' (why serverless cannot run it)"
+            )
+        if not job.get("performance_target") and any(_runs_serverless(t) for t in job.get("tasks", [])):
+            # Omitted, the job runs PERFORMANCE_OPTIMIZED: the costlier mode, chosen by accident.
+            violations.append(
+                f"job {key}: serverless tasks need performance_target (${{var.performance_target}}: "
+                "STANDARD, or PERFORMANCE_OPTIMIZED where startup time matters)"
             )
 
     for key, pipeline in (resources.get("pipelines", {}) or {}).items():

@@ -1,0 +1,69 @@
+# Migration reconciliation: one job per wave compares the Synapse tables, read in place through
+# Lakehouse Federation, with the migrated tables during the wave's parallel run, and reports the
+# latest result of every table in <env>_platform.reconciliation.v_reconciliation_latest.
+#
+# Owned by the migration team for the length of the migration (docs/migration/reconciliation.md).
+# A wave's job file and wave file are deleted when the wave is decommissioned: Synapse is gone and
+# the job could only fail.
+
+bundle:
+  name: reconciliation
+  databricks_cli_version: ">= 1.30.0, < 2.0.0"
+  engine: direct
+
+include:
+  - resources/*.yml
+  - ../../bundles/_shared/targets.yml
+  - ../../bundles/_shared/variables.yml
+  - ../../bundles/_shared/permissions.yml
+
+# The job script uses the shared library (dataplatform.reconcile), built with uv on every deploy and
+# installed from the artifact path (environment dependency `../../../src/dataplatform/dist/*.whl`).
+# `--out-dir dist`: the library is a member of the repository's uv workspace, where a plain `uv build`
+# writes to the workspace root; the installs read <path>/dist. `--clear` removes wheels of earlier
+# versions, which `dist/*.whl` would also match (two versions of one package fail to install).
+artifacts:
+  dataplatform:
+    type: whl
+    build: uv build --wheel --clear --out-dir dist
+    path: ../../src/dataplatform
+
+variables:
+  # Results live in the platform catalog, <env>_platform (layer 30 domains.platform).
+  domain:
+    default: platform
+  product:
+    default: reconciliation
+  cost_center:
+    default: CC-0000 # <<FILL_ME>> migration programme cost center
+  data_classification:
+    default: confidential # result samples hold keys of business tables
+  notification_emails:
+    default:
+      - migration-team@example.com # <<FILL_ME>> migration team distribution list
+  owner_group:
+    default: grp-dbx-platform-admins # <<FILL_ME>> group accountable for the migration
+  engineers_group:
+    default: grp-dbx-data-engineers # layer 30 domains.platform.engineers_group
+
+  reconciliation_schema:
+    description: Schema of the results table and view (layer 30 domains.platform.extra_schemas.reconciliation).
+    default: reconciliation
+  source_catalog:
+    description: >-
+      Foreign catalog of the Synapse dedicated SQL pool (layer 30 foreign_catalogs, <env>_synapse_dw).
+      The run service principal needs USE_CATALOG, USE_SCHEMA and SELECT on it.
+    default: ${bundle.target}_synapse_dw
+
+targets:
+  # Personal schema in dev (see bundles/README.md "Personal dev schemas"): dev_<user>_reconciliation.
+  # The job reads dev_synapse_dw and the domain catalogs with the developer's own grants.
+  dev:
+    resources:
+      schemas:
+        dev_reconciliation:
+          catalog_name: ${var.catalog}
+          name: reconciliation
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+    variables:
+      reconciliation_schema: ${resources.schemas.dev_reconciliation.name}

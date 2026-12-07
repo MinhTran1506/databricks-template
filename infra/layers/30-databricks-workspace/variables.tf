@@ -105,6 +105,28 @@ variable "engineer_access" {
   }
 }
 
+variable "deploy_access" {
+  description = <<-EOT
+    What the deploy SP may do in the domain catalogs. "names" (test, prod): it deploys bundles whose
+    jobs run as the run SP, so it sees names only (plus domains.<d>.ci_reads). "write" (dev only):
+    the manual CD run deploys development-mode bundles to the shared dev workspace (design 8.4 Dev);
+    they run as the deployer and create their own schemas, so the deploy SP gets the engineer write
+    privileges.
+  EOT
+  type        = string
+  default     = "names"
+
+  validation {
+    condition     = contains(["names", "write"], var.deploy_access)
+    error_message = "deploy_access must be names or write."
+  }
+
+  validation {
+    condition     = var.deploy_access == "names" || var.environment == "dev"
+    error_message = "deploy_access = \"write\" is for dev only: elsewhere jobs run as the run SP."
+  }
+}
+
 variable "domains" {
   description = <<-EOT
     Domain catalogs (<env>_<domain>). A "platform" entry is mandatory: <env>_platform holds
@@ -114,6 +136,9 @@ variable "domains" {
     Every domain also gets silver, gold and ops (pipeline event logs, run audit) schemas.
     engineers_group: builds the domain data products. analysts_group: reads gold only.
     extra_schemas / extra_volumes / extra_catalog_grants: anything beyond the convention.
+    ci_reads: the deploy SP may also read the catalog (SELECT, EXECUTE, READ_VOLUME), because the
+    integration suite checks the tables CI's jobs wrote as that identity (tests/integration). Dev and
+    test only; elsewhere the deploy SP sees names only.
     tags: Unity Catalog tags on the catalog (domain is added automatically).
   EOT
   type = map(object({
@@ -132,6 +157,7 @@ variable "domains" {
       grants      = optional(map(list(string)), {})
     })), {})
     extra_catalog_grants          = optional(map(list(string)), {})
+    ci_reads                      = optional(bool, false)
     tags                          = optional(map(string), {})
     additional_workspace_bindings = optional(map(string), {})
   }))
@@ -162,6 +188,12 @@ variable "domains" {
   validation {
     condition     = alltrue([for d in values(var.domains) : d.analysts_group != d.engineers_group])
     error_message = "analysts_group and engineers_group must differ (the analyst grant would replace the engineer grant)."
+  }
+
+  # Integration tests run in dev and test only; prod data stays unreadable to the CI identity.
+  validation {
+    condition     = var.environment != "prod" || alltrue([for d in values(var.domains) : !d.ci_reads])
+    error_message = "ci_reads is for dev and test domains: the prod deploy SP must not read data."
   }
 }
 
@@ -280,7 +312,7 @@ variable "manage_shared_objects" {
 }
 
 variable "system_table_readers" {
-  description = "Groups that may query system tables (applied only when manage_shared_objects = true)."
+  description = "Groups (names) or service principals (application IDs) that may query system tables. Applied only where manage_shared_objects = true, so list the other environments' identities too (test run SP, dev deploy SP, engineers developing in dev)."
   type        = list(string)
   default     = []
 }

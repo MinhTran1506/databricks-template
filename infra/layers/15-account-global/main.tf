@@ -16,10 +16,8 @@ resource "databricks_metastore" "this" {
   # data in its own environment's storage account.
 }
 
-resource "databricks_disable_legacy_features_setting" "this" {
-  count = var.disable_legacy_features_for_new_workspaces ? 1 : 0
-
-  disable_legacy_features {
-    value = true
-  }
-}
+# No `databricks_disable_legacy_features_setting`: the account setting is deprecated. Since
+# 2026-10-08 every new workspace starts without legacy features (DBFS root and mounts, Hive
+# metastore, no-isolation clusters, runtimes before 13.3 LTS), and the setting is enabled and
+# locked. Workspaces created before that date are closed per workspace by layer 30
+# (disable_legacy_dbfs, disable_legacy_access).

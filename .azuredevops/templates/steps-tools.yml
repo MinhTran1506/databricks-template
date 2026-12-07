@@ -1,0 +1,40 @@
+# The first steps of every job: check out the repository, hand the pinned tool versions
+# (ci/versions.env) to later steps as variables, install the tools the job needs at those versions
+# (install-tools.sh checks each archive against ci/tool-checksums.txt) and, for the Spark tests,
+# select Java.
+parameters:
+  - name: tools
+    displayName: Tools to install (uv, databricks, terraform, tflint)
+    type: object
+    default: [uv]
+  - name: java
+    displayName: Select the agent's JDK (JAVA_VERSION) for local Spark
+    type: boolean
+    default: false
+  - name: fetchDepth
+    displayName: Commits to fetch (0 = all, for change detection)
+    type: number
+    default: 1
+
+steps:
+  - checkout: self
+    fetchDepth: ${{ parameters.fetchDepth }}
+    fetchTags: false
+    persistCredentials: false # later steps cannot push or call Azure Repos with the job's token
+  - bash: bash ci/scripts/export-versions.sh
+    displayName: Tool versions
+  - ${{ each tool in parameters.tools }}:
+      - bash: bash ci/scripts/install-tools.sh "$TOOL"
+        displayName: Install ${{ tool }}
+        env:
+          TOOL: ${{ tool }}
+          # Removed after the job: nothing stays behind on a self-hosted agent.
+          TOOLS_DIR: $(Agent.TempDirectory)/tools
+  - ${{ if parameters.java }}:
+      - task: JavaToolInstaller@0
+        displayName: Java
+        inputs:
+          versionSpec: $(JAVA_VERSION)
+          jdkArchitectureOption: x64
+          # Microsoft-hosted Ubuntu images ship JDK 8, 11, 17 and 21 (JAVA_HOME_<version>_X64).
+          jdkSourceOption: PreInstalled

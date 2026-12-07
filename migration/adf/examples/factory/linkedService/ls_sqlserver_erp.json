@@ -1,0 +1,21 @@
+{
+    "name": "ls_sqlserver_erp",
+    "properties": {
+        "type": "SqlServer",
+        "typeProperties": {
+            "connectionString": "Integrated Security=False;Data Source=<<FILL_ME>>;Initial Catalog=erp;User ID=etl_reader",
+            "password": {
+                "type": "AzureKeyVaultSecret",
+                "store": {
+                    "referenceName": "ls_keyvault",
+                    "type": "LinkedServiceReference"
+                },
+                "secretName": "erp-sql-password"
+            }
+        },
+        "connectVia": {
+            "referenceName": "ir_selfhosted",
+            "type": "IntegrationRuntimeReference"
+        }
+    }
+}

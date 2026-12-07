@@ -43,7 +43,9 @@ def fill_placeholders(text: str) -> str:
     return "".join(lines)
 
 
-COPIED = ("bundles", "templates", "src", "ci")
+COPIED = ("bundles", "templates", "src", "ci", "migration")
+# Folders holding bundles: products and platform bundles, and the migration toolkit's reconciliation.
+BUNDLE_ROOTS = ("bundles", "migration")
 
 
 def prepare(src_root: Path, dest: Path, host: str) -> None:
@@ -167,5 +169,7 @@ def personal_schema_violations(resolved_plan: dict) -> list[str]:
 
 
 def bundle_dirs(root: Path) -> list[Path]:
-    """Every bundle (folder with databricks.yml) under bundles/, relative to root."""
-    return sorted(p.parent.relative_to(root) for p in (root / "bundles").rglob("databricks.yml"))
+    """Every bundle (folder with databricks.yml) under the BUNDLE_ROOTS, relative to root."""
+    return sorted(
+        p.parent.relative_to(root) for folder in BUNDLE_ROOTS for p in (root / folder).rglob("databricks.yml")
+    )

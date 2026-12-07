@@ -1,0 +1,59 @@
+# Reconciliation of wave_01_sales (config/waves/wave_01_sales.yml): every table of the wave, Synapse
+# against the sales domain, then the report view.
+#   reconcile -> report_view
+#
+# One job per wave: each wave has its own parallel-run window and target catalog. For a new wave,
+# copy this file and the wave file and rename both (tests/bundles checks they pair up). Delete both
+# when the wave is decommissioned.
+#
+# Daily during the parallel run, after the nightly loads of both sides. Development mode pauses
+# the schedule in dev and the test target pauses it (CI starts runs); prod runs it on schedule.
+resources:
+  jobs:
+    reconciliation_wave_01_sales:
+      name: ${var.product}_wave_01_sales
+      description: Compares the tables of migration wave wave_01_sales between Synapse and the lakehouse.
+      max_concurrent_runs: 1 # two runs would compare the same data twice
+      timeout_seconds: 7200
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              - ../../../src/dataplatform/dist/*.whl
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      schedule:
+        # After the Synapse load and the lakehouse pipelines of the day have finished. <<FILL_ME>>
+        quartz_cron_expression: "0 30 7 * * ?"
+        timezone_id: ${var.timezone}
+      tasks:
+        # No retries: a failure is a difference in the data (or an unreadable table), recorded in
+        # the results; repeating the comparison would only cost a second read of both sides.
+        - task_key: reconcile
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/reconcile_wave.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${var.reconciliation_schema}
+              - --source-catalog=${var.source_catalog}
+              # The wave's domain catalog, <env>_<domain>.
+              - --target-catalog=${bundle.target}_sales
+              - --wave-file=${workspace.file_path}/config/waves/wave_01_sales.yml
+              - --run-id={{job.run_id}}
+
+        # The view after reconcile, also when a table failed: its results are in, and the run still
+        # fails on reconcile's error.
+        - task_key: report_view
+          depends_on: [{ task_key: reconcile }]
+          run_if: ALL_DONE
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/v_reconciliation_latest.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.reconciliation_schema}

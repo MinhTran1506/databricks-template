@@ -1,0 +1,43 @@
+{
+    "name": "pl_landing_files",
+    "properties": {
+        "description": "On every new outlet file, copies the landing folder to staging as Parquet: the whole folder each time, ADF keeps no record of the files it has copied.",
+        "folder": {
+            "name": "ingestion"
+        },
+        "activities": [
+            {
+                "name": "CopyLandingToStaging",
+                "type": "Copy",
+                "dependsOn": [],
+                "typeProperties": {
+                    "source": {
+                        "type": "DelimitedTextSource",
+                        "storeSettings": {
+                            "type": "AzureBlobFSReadSettings",
+                            "recursive": true
+                        }
+                    },
+                    "sink": {
+                        "type": "ParquetSink"
+                    }
+                },
+                "inputs": [
+                    {
+                        "referenceName": "ds_landing_csv",
+                        "type": "DatasetReference"
+                    }
+                ],
+                "outputs": [
+                    {
+                        "referenceName": "ds_staging_parquet",
+                        "type": "DatasetReference",
+                        "parameters": {
+                            "folder": "crm/outlets"
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+}

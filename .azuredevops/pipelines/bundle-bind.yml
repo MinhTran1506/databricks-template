@@ -1,0 +1,67 @@
+# Bind one resource of a bundle to an existing job or pipeline in test or prod, or release it, as
+# that environment's deploy SP (docs/how-to/adopt-existing-job.md). The Azure DevOps counterpart of
+# .github/workflows/bundle-bind.yml: the binding is recorded in the deploy SP's deployment state,
+# where cd-bundles deploys from; a bind run with a personal profile would make the next CI
+# deployment create a second job.
+#
+# Run by hand from main, after the pull request with the generated YAML is merged and while
+# cd-bundles waits for the prod approval: approve that deployment once the plan this run prints
+# lists `update` (or nothing) for the key. A deployment job of the target's environment, on the
+# release pool, with the deploy service connection sc-<prefix>-deploy-<target>.
+trigger: none
+pr: none
+
+parameters:
+  - name: target
+    displayName: Target whose deploy service principal binds (prod waits for the environment's approval)
+    type: string
+    default: prod
+    values: [prod, test]
+  - name: bundle
+    displayName: Bundle folder, for example bundles/sales/orders
+    type: string
+  - name: key
+    displayName: Resource key in the bundle (resources.jobs.<key> or resources.pipelines.<key>)
+    type: string
+  - name: resourceId
+    displayName: ID of the existing job or pipeline, or unbind to release the key
+    type: string
+
+variables:
+  - template: ../templates/variables.yml
+
+jobs:
+  - deployment: bind
+    displayName: Bind ${{ parameters.key }} in ${{ parameters.target }}
+    # Main only: the prod target refuses other branches (git.branch), and the release pool serves
+    # the main pipelines. No condition here: a skipped job ends green with nothing bound, so
+    # bundle-bind.sh fails from any other branch instead.
+    pool:
+      name: ${{ variables.RELEASE_POOL }}
+    workspace:
+      clean: all # nothing an earlier job left in the workspace (a git hook, a file) carries over
+    environment: ${{ parameters.target }}
+    timeoutInMinutes: 30
+    variables:
+      # The CLI takes its token from the Azure CLI session the task opened.
+      DATABRICKS_AUTH_TYPE: azure-cli
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: none # no pipeline artifacts: the bundle builds from the checkout
+            - template: ../templates/steps-tools.yml
+              parameters:
+                tools: [uv, databricks] # bundle plan builds the dataplatform wheel with uv
+            - task: AzureCLI@2
+              displayName: Bind
+              inputs:
+                azureSubscription: sc-${{ variables.SERVICE_CONNECTION_PREFIX }}-deploy-${{ parameters.target }}
+                scriptType: bash
+                scriptLocation: inlineScript
+                inlineScript: bash ci/scripts/bundle-bind.sh "$BUNDLE" "$TARGET" "$KEY" "$RESOURCE_ID"
+              env:
+                BUNDLE: ${{ parameters.bundle }}
+                TARGET: ${{ parameters.target }}
+                KEY: ${{ parameters.key }}
+                RESOURCE_ID: ${{ parameters.resourceId }}

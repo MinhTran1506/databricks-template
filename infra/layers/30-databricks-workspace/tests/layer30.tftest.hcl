@@ -133,6 +133,73 @@ run "read_only_engineers_in_prod" {
   }
 }
 
+run "ci_reads_only_where_enabled" {
+  command = plan
+
+  variables {
+    domains = {
+      platform  = { engineers_group = "grp-platform-engineers" }
+      reference = { engineers_group = "grp-data-engineers", sources = ["files"], ci_reads = true }
+      sales     = { engineers_group = "grp-sales-engineers" }
+    }
+  }
+
+  assert {
+    condition = toset(local.domains["reference"].catalog_grants["22222222-2222-2222-2222-222222222222"]) == toset([
+      "USE_CATALOG", "USE_SCHEMA", "BROWSE", "SELECT", "EXECUTE", "READ_VOLUME",
+    ])
+    error_message = "ci_reads lets the deploy SP (the integration suite's identity) read the catalog."
+  }
+
+  assert {
+    condition     = toset(local.domains["sales"].catalog_grants["22222222-2222-2222-2222-222222222222"]) == toset(["USE_CATALOG", "USE_SCHEMA", "BROWSE"])
+    error_message = "Without ci_reads the deploy SP sees names only."
+  }
+}
+
+run "ci_reads_never_in_prod" {
+  command = plan
+
+  variables {
+    environment = "prod"
+    groups      = { uc_owner = "grp-uc-owners-prod", platform_admins = "grp-platform-admins" }
+    domains = {
+      platform = { engineers_group = "grp-platform-engineers", ci_reads = true }
+    }
+  }
+
+  expect_failures = [var.domains]
+}
+
+run "deploy_access_write_for_shared_dev" {
+  command = plan
+
+  variables {
+    deploy_access = "write"
+  }
+
+  assert {
+    condition = toset(local.domains["sales"].catalog_grants["22222222-2222-2222-2222-222222222222"]) == toset([
+      "USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "CREATE_SCHEMA", "CREATE_TABLE",
+      "CREATE_MATERIALIZED_VIEW", "CREATE_FUNCTION", "CREATE_VOLUME", "EXECUTE", "READ_VOLUME", "WRITE_VOLUME",
+      "BROWSE",
+    ])
+    error_message = "Development-mode bundles run as the deployer and create their schemas: the dev deploy SP writes like an engineer."
+  }
+}
+
+run "deploy_access_write_never_outside_dev" {
+  command = plan
+
+  variables {
+    environment   = "test"
+    groups        = { uc_owner = "grp-uc-owners-test", platform_admins = "grp-platform-admins" }
+    deploy_access = "write"
+  }
+
+  expect_failures = [var.deploy_access]
+}
+
 run "foreign_catalogs_on_connections" {
   command = plan
 

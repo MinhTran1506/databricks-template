@@ -1,0 +1,106 @@
+{
+    "name": "pl_sqlserver_incremental",
+    "properties": {
+        "description": "Watermark copy of one ERP table: old watermark, changed rows, new watermark.",
+        "parameters": {
+            "table_name": {
+                "type": "string",
+                "defaultValue": "order_lines"
+            }
+        },
+        "folder": {
+            "name": "ingestion"
+        },
+        "activities": [
+            {
+                "name": "LookupOldWatermark",
+                "type": "Lookup",
+                "dependsOn": [],
+                "typeProperties": {
+                    "source": {
+                        "type": "SqlDWSource",
+                        "sqlReaderQuery": {
+                            "value": "SELECT watermark FROM etl.load_control WHERE table_name = '@{pipeline().parameters.table_name}'",
+                            "type": "Expression"
+                        }
+                    },
+                    "dataset": {
+                        "referenceName": "ds_control_table",
+                        "type": "DatasetReference"
+                    }
+                }
+            },
+            {
+                "name": "CopyChangedRows",
+                "type": "Copy",
+                "dependsOn": [
+                    {
+                        "activity": "LookupOldWatermark",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "source": {
+                        "type": "SqlServerSource",
+                        "sqlReaderQuery": {
+                            "value": "SELECT * FROM dbo.@{pipeline().parameters.table_name} WHERE modified_at > '@{activity('LookupOldWatermark').output.firstRow.watermark}'",
+                            "type": "Expression"
+                        }
+                    },
+                    "sink": {
+                        "type": "ParquetSink"
+                    }
+                },
+                "inputs": [
+                    {
+                        "referenceName": "ds_sqlserver_table",
+                        "type": "DatasetReference",
+                        "parameters": {
+                            "schema_name": "dbo",
+                            "table_name": "@pipeline().parameters.table_name"
+                        }
+                    }
+                ],
+                "outputs": [
+                    {
+                        "referenceName": "ds_staging_parquet",
+                        "type": "DatasetReference",
+                        "parameters": {
+                            "folder": "@pipeline().parameters.table_name"
+                        }
+                    }
+                ]
+            },
+            {
+                "name": "UpdateWatermark",
+                "type": "SqlServerStoredProcedure",
+                "dependsOn": [
+                    {
+                        "activity": "CopyChangedRows",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "linkedServiceName": {
+                    "referenceName": "ls_synapse_dw",
+                    "type": "LinkedServiceReference"
+                },
+                "typeProperties": {
+                    "storedProcedureName": "[etl].[usp_update_watermark]",
+                    "storedProcedureParameters": {
+                        "table_name": {
+                            "value": {
+                                "value": "@pipeline().parameters.table_name",
+                                "type": "Expression"
+                            },
+                            "type": "String"
+                        }
+                    }
+                }
+            }
+        ]
+    }
+}

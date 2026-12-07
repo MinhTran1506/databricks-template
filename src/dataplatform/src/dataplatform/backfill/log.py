@@ -1,7 +1,7 @@
 """Completion log of backfill windows: which slices of which table are already rewritten.
 
-A backfill run records every window it finishes in `<catalog>.ops.backfill_log`. A later run with
-`resume` re-plans the same range and skips the logged windows (`planner.pending_windows`), so a run
+A backfill run records every window it finishes in `<catalog>.ops.backfill_log`. A later run
+(`restart` false, the default) re-plans the same range and skips the logged windows (`planner.pending_windows`), so a run
 that failed after hours does not start again from the first window. Within one run, a repair run
 of the job's for_each task achieves the same for the failed iterations.
 

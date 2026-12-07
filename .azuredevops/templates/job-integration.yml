@@ -1,0 +1,40 @@
+# The integration suite on the test workspace (tests/integration): each stage runs the reference
+# bundle's job and waits for it, then pytest checks the tables it wrote (ci/scripts/test.sh). Runs
+# as the test deploy SP, bound to the test environment like the test deployment.
+parameters:
+  - name: stages
+    displayName: Suite stages, in order (test.sh integration <stage>)
+    type: object
+    default: [reset, e2e-1, e2e-2, sql-examples]
+
+jobs:
+  - deployment: integration
+    displayName: Integration suite
+    pool:
+      name: ${{ variables.RELEASE_POOL }}
+    workspace:
+      clean: all # nothing an earlier job left in the workspace (a git hook, a file) carries over
+    environment: test
+    timeoutInMinutes: 240
+    variables:
+      DATABRICKS_AUTH_TYPE: azure-cli
+      INTEGRATION_TARGET: test
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: none
+            - template: steps-tools.yml
+              parameters:
+                tools: [uv, databricks]
+            # One task per stage: each logs in again, and a federated login lasts about an hour.
+            - ${{ each stage in parameters.stages }}:
+                - task: AzureCLI@2
+                  displayName: Integration ${{ stage }}
+                  inputs:
+                    azureSubscription: sc-${{ variables.SERVICE_CONNECTION_PREFIX }}-deploy-test
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: bash ci/scripts/test.sh integration "$STAGE"
+                  env:
+                    STAGE: ${{ stage }}

@@ -1,0 +1,25 @@
+{
+    "name": "ds_staging_parquet",
+    "properties": {
+        "linkedServiceName": {
+            "referenceName": "ls_adls_landing",
+            "type": "LinkedServiceReference"
+        },
+        "parameters": {
+            "folder": {
+                "type": "string"
+            }
+        },
+        "type": "Parquet",
+        "typeProperties": {
+            "location": {
+                "type": "AzureBlobFSLocation",
+                "fileSystem": "staging",
+                "folderPath": {
+                    "value": "@dataset().folder",
+                    "type": "Expression"
+                }
+            }
+        }
+    }
+}

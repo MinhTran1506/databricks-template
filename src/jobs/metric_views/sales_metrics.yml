@@ -64,7 +64,9 @@ measures:
     comment: Volume ordered in hectolitres (cases x litres per case / 100).
   - name: net_amount
     expr: SUM(source.net_amount)
-    comment: Net amount in the order currency. Amounts in different currencies do not add up; filter or group by currency.
+    comment: >-
+      Net amount in the order currency. Amounts in different currencies do not add up; filter or group by
+      currency.
   - name: net_amount_per_hl
     # try_divide: NULL instead of a division-by-zero error (serverless SQL runs in ANSI mode).
     expr: try_divide(MEASURE(net_amount), MEASURE(volume_hl))

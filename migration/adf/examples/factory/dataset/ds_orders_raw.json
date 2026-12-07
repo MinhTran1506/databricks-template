@@ -1,0 +1,17 @@
+{
+    "name": "ds_orders_raw",
+    "properties": {
+        "linkedServiceName": {
+            "referenceName": "ls_adls_landing",
+            "type": "LinkedServiceReference"
+        },
+        "type": "Parquet",
+        "typeProperties": {
+            "location": {
+                "type": "AzureBlobFSLocation",
+                "fileSystem": "staging",
+                "folderPath": "erp/orders"
+            }
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "name": "ls_synapse_dw",
+    "properties": {
+        "type": "AzureSqlDW",
+        "typeProperties": {
+            "server": "<<FILL_ME>>.sql.azuresynapse.net",
+            "database": "<<FILL_ME>>",
+            "encrypt": "mandatory",
+            "trustServerCertificate": false,
+            "authenticationType": "SystemAssignedManagedIdentity"
+        }
+    }
+}

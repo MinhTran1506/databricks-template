@@ -24,6 +24,7 @@ rules:
     action: warn
     description: Other currencies are valid but not yet converted in gold (<<FILL_ME>> your currencies).
   - name: plausible_order_date
-    constraint: order_date IS NOT NULL AND order_date >= DATE'2000-01-01' AND order_date <= current_date() + INTERVAL 1 DAY
+    constraint: >-
+      order_date IS NOT NULL AND order_date >= DATE'2000-01-01' AND order_date <= current_date() + INTERVAL 1 DAY
     action: fail
     description: A date outside this range means a broken extract (wrong format or time zone), not a bad row.

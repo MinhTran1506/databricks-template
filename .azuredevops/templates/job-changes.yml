@@ -1,0 +1,31 @@
+# What a run covers (changes.sh): the changed bundles per deploy target, the changed Terraform
+# layers and environments, whether the integration suite runs. Output variables of step `changes`:
+#   a later stage's condition:   dependencies.changes.outputs['changes.changes.<name>']
+#   a job of a later stage:      stageDependencies.changes.changes.outputs['changes.<name>']
+#   a job of the same stage:     dependencies.changes.outputs['changes.<name>']
+# so a pipeline names the stage holding this job `changes`.
+parameters:
+  - name: selection
+    displayName: changes.sh selection (--base=<ref>, --all or --since-last-success)
+    type: string
+
+jobs:
+  - job: changes
+    displayName: Changes
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 10
+    steps:
+      - template: steps-tools.yml
+        parameters:
+          fetchDepth: 0 # the merge base with the target branch, or the last successful run's commit
+      # --only-group ci: PyYAML for ci/bundle-paths.yml, not the whole dev environment.
+      - bash: uv run --frozen --only-group ci bash ci/scripts/changes.sh "$SELECTION"
+        name: changes
+        displayName: Changed bundles and layers
+        env:
+          SELECTION: ${{ parameters.selection }}
+          # last_success.py lists this pipeline's runs with the job's token (read access to builds).
+          # Pull request runs diff against their target branch and never get the token.
+          ${{ if eq(parameters.selection, '--since-last-success') }}:
+            SYSTEM_ACCESSTOKEN: $(System.AccessToken)

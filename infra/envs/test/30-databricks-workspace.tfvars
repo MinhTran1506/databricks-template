@@ -37,6 +37,13 @@ domains = {
     sources         = ["files", "erp", "api", "events"]
     engineers_group = "grp-dbx-data-engineers"
     tags            = { data_classification = "internal" }
+    # The integration suite reads what the CI runs wrote, as the deploy SP (sample data only).
+    ci_reads = true
+    # The converted Synapse examples and their sample data (job reference_sql_examples). The run
+    # service principal writes it through its catalog grants; engineers read it.
+    extra_schemas = {
+      sql_examples = { comment = "Synapse migration examples on sample data (integration tests)." }
+    }
   }
 }
 
@@ -69,7 +76,12 @@ connections = {}
 #   test_synapse_dw = {
 #     connection = "test_synapse"
 #     database   = "<<FILL_ME>>"
-#     grants     = { "grp-dbx-data-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"] }
+#     grants = {
+#       "grp-dbx-data-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
+#       # The run service principal (application ID): the reconciliation jobs read Synapse
+#       # through this catalog (migration/reconciliation).
+#       "<<FILL_ME>>" = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
+#     }
 #   }
 # }
 foreign_catalogs = {}
@@ -102,7 +114,7 @@ sql_warehouses = {
     cluster_size     = "2X-Small"
     max_num_clusters = 1
     auto_stop_mins   = 5
-    can_use          = ["grp-dbx-sales-analysts"]
+    can_use          = ["grp-dbx-data-engineers", "grp-dbx-sales-engineers", "grp-dbx-sales-analysts"]
   }
   "test-etl" = {
     cluster_size     = "Small"

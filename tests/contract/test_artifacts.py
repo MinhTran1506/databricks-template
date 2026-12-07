@@ -22,7 +22,7 @@ WORKSPACE_FILES = ("pyproject.toml", "uv.lock", "README.md")
 
 def _artifacts() -> list[tuple[str, dict]]:
     found = []
-    for path in sorted(REPO_ROOT.glob("bundles/*/databricks.yml")):
+    for path in sorted([*REPO_ROOT.glob("bundles/*/databricks.yml"), *REPO_ROOT.glob("migration/*/databricks.yml")]):
         for name, artifact in (yaml.safe_load(path.read_text(encoding="utf-8")).get("artifacts") or {}).items():
             found.append((f"{path.parent.name}:{name}", {**artifact, "bundle_dir": path.parent}))
     return found
@@ -32,7 +32,8 @@ ARTIFACTS = _artifacts()
 
 
 def test_library_bundles_declare_the_artifact():
-    assert {key.split(":")[0] for key, _ in ARTIFACTS} >= {"reference", "reference-sources", "platform-observability"}
+    expected = {"reference", "reference-sources", "platform-observability", "reconciliation"}
+    assert {key.split(":")[0] for key, _ in ARTIFACTS} >= expected
 
 
 @pytest.fixture(scope="module")

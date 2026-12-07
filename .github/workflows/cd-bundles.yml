@@ -1,0 +1,253 @@
+# Deploy the changed bundles (design 8.4 "Test" and "Prod"): every push to main deploys them to test,
+# runs the integration suite when the reference bundle changed, then deploys to prod after the prod
+# environment's approval. A manual run can instead deploy a branch to the shared dev workspace
+# ("Dev"), or redeploy every bundle.
+#
+# Identities: each job logs in to Azure (azure/login, OIDC) as the deploy SP of its GitHub
+# environment, whose federated credential trusts environment:<env> (layer 00). The CLI then uses the
+# Azure CLI session (DATABRICKS_AUTH_TYPE=azure-cli). No secrets. Workspaces are private: these jobs
+# run on self-hosted runners in the VNet, the shared dev run on DEV_RUNNER_LABELS (any branch),
+# test and prod on RELEASE_RUNNER_LABELS (main only), never the same runners (ci/README.md "Runners").
+# Actions are pinned to commits; the Databricks CLI comes from install-tools.sh (pinned checksums).
+#
+# Change detection: since this workflow's last successful push run (changes.sh --since-last-success),
+# so a failed run, a rejected approval or a run replaced while it waited loses no deployment.
+name: cd-bundles
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: >-
+          test: test, integration suite, then prod after approval (main only).
+          dev: the shared dev workspace (any branch, changes since main).
+        type: choice
+        options: [test, dev]
+        default: test
+      all:
+        description: Every bundle instead of the changed ones
+        type: boolean
+        default: false
+      allow_destructive:
+        description: Approve deployments that delete or recreate resources (read the list in the failed run first)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One run per environment at a time, never cancelled half-way. GitHub keeps one pending run and
+# replaces it with a newer one; `queue: max` would keep all of them but does not guarantee their
+# order (an older commit could deploy last). The newest run deploys what the replaced ones changed
+# because it diffs from the last successful run. The group is the ref, so a manual run from another
+# branch (which deploys nothing to test or prod) never replaces a pending run of main; shared dev
+# runs share one group whatever their branch, as they deploy to the same workspace.
+concurrency:
+  group: cd-bundles-${{ inputs.environment == 'dev' && 'dev' || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # last_success.py lists this workflow's runs
+    outputs:
+      dev: ${{ steps.changes.outputs.dev }}
+      test: ${{ steps.changes.outputs.test }}
+      prod: ${{ steps.changes.outputs.prod }}
+      integration: ${{ steps.changes.outputs.integration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the commit of the last successful run, origin/main for dev
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - id: changes
+        run: uv run --frozen --only-group ci bash ci/scripts/changes.sh "$SELECTION"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SELECTION: >-
+            ${{ inputs.all && '--all' || inputs.environment == 'dev' && '--base=origin/main'
+            || '--since-last-success' }}
+
+  deploy-dev:
+    needs: changes
+    if: inputs.environment == 'dev' && needs.changes.outputs.dev != '[]'
+    runs-on: ${{ fromJSON(vars.DEV_RUNNER_LABELS) }}
+    environment: dev
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        bundle: ${{ fromJSON(needs.changes.outputs.dev) }}
+    env:
+      DATABRICKS_AUTH_TYPE: azure-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      # bundles build the dataplatform wheel with uv
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/install-tools.sh databricks
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }} # environment variable: this environment's deploy SP
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true # deploy SPs have Databricks rights only
+      - run: bash ci/scripts/bundle-deploy.sh "$BUNDLE" dev
+        env:
+          BUNDLE: ${{ matrix.bundle }}
+          ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive }}
+
+  deploy-test:
+    needs: changes
+    if: github.ref == 'refs/heads/main' && inputs.environment != 'dev' && needs.changes.outputs.test != '[]'
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: test
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false # every bundle gets its deployment; prod waits for all of them
+      matrix:
+        bundle: ${{ fromJSON(needs.changes.outputs.test) }}
+    env:
+      DATABRICKS_AUTH_TYPE: azure-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/install-tools.sh databricks
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/bundle-deploy.sh "$BUNDLE" test
+        env:
+          BUNDLE: ${{ matrix.bundle }}
+          ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive }}
+
+  integration:
+    # The reference bundle's jobs on the test workspace, then pytest on the tables they wrote
+    # (tests/integration). Each stage is one `bundle run` that waits for its job.
+    needs: [changes, deploy-test]
+    if: needs.changes.outputs.integration == 'true'
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: test
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABRICKS_AUTH_TYPE: azure-cli
+      INTEGRATION_TARGET: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/install-tools.sh databricks
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      # A federated Azure login lasts about an hour: each stage starts with a fresh one.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/test.sh integration reset
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/test.sh integration e2e-1
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/test.sh integration e2e-2
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/test.sh integration sql-examples
+
+  deploy-prod:
+    # Waits for the prod environment's reviewers. Runs when every test deployment succeeded and the
+    # integration suite passed or was not needed.
+    needs: [changes, deploy-test, integration]
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.prod != '[]' && needs.deploy-test.result == 'success'
+      && (needs.integration.result == 'success' || needs.integration.result == 'skipped') }}
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: prod
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        bundle: ${{ fromJSON(needs.changes.outputs.prod) }}
+    env:
+      DATABRICKS_AUTH_TYPE: azure-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/install-tools.sh databricks
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      # The prod target refuses any branch but main (git.branch in bundles/_shared/targets.yml).
+      - run: bash ci/scripts/bundle-deploy.sh "$BUNDLE" prod
+        env:
+          BUNDLE: ${{ matrix.bundle }}
+          ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive }}

@@ -1,10 +1,14 @@
-# Add to the CI path filters (see ci/), then delete this file. A change to these paths validates,
-# deploys and tests this bundle; bundles/_shared/** changes trigger every bundle.
-- bundles/{{.domain}}/{{.product_name}}/**
-- bundles/_shared/**
+# Paste under `bundles:` in ci/bundle-paths.yml (the CI and CD bundle registry), then delete this file.
+# A change to these paths validates this bundle on pull requests and deploys it to test, then prod
+# after approval; changes to bundles/_shared/** and the registry's global_paths trigger every bundle.
+  bundles/{{.domain}}/{{.product_name}}:
+    paths:
+      - bundles/{{.domain}}/{{.product_name}}/**
+      - bundles/_shared/**
 {{- if or (eq .ingestion_pattern "jdbc") (eq .ingestion_pattern "rest") (eq .ingestion_pattern "metadata-driven")}}
-- src/dataplatform/** # the shared library this product installs
+      - src/dataplatform/** # the shared library this product installs
 {{- end}}
 {{- if eq .ingestion_pattern "jdbc"}}
-- src/jobs/jdbc_incremental_extract.py # the extract task's script
+      - src/jobs/** # synced: the extract task runs src/jobs/jdbc_incremental_extract.py
 {{- end}}
+    deploy: [test, prod]

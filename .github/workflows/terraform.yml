@@ -1,0 +1,374 @@
+# Terraform (design 8.4 "Terraform"): a pull request plans its changed dev layers and posts the plan
+# as a comment; main applies the changed layers dev -> test -> prod, then the account-global layer.
+#
+# Identities: each cloud job logs in as the Terraform SP of its GitHub environment infra-<env>
+# (federated credential environment:infra-<env>, layer 00); Terraform authenticates with OIDC
+# (ARM_USE_OIDC), the Databricks provider through the Azure CLI session. Layer 15 (_global) runs as
+# the prod Terraform SP behind infra-prod. State storage and workspaces are private: cloud jobs run on
+# self-hosted runners in the VNet, the dev ones (pull request plans, dev apply) on DEV_RUNNER_LABELS,
+# test, prod and global on RELEASE_RUNNER_LABELS (ci/README.md "Runners"). Actions are pinned to
+# commits; Terraform comes from install-tools.sh (pinned checksums). Layer 00 is applied by a
+# platform admin.
+#
+# Approvals: infra-test and infra-prod have required reviewers (ci/README.md). Their plan job is
+# approved first and shows the plan in its summary; the apply job is approved after reading it. The
+# apply job plans again layer by layer before applying (layers read the outputs of the layers before
+# them) and shows each plan in its own summary. A plan without changes ends the environment there:
+# no apply job, no second approval. Re-running a run of main is refused (start a new run).
+name: terraform
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Plan and apply every layer (drift correction) instead of the changed ones
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Pull requests: a new push supersedes the running plan. main: one run at a time, never cancelled;
+# a newer pending run replaces an older one and covers its changes (--since-last-success). A manual
+# run from another branch has its own group: it applies nothing and must not replace a main run.
+concurrency:
+  group: terraform-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # last_success.py lists this workflow's runs
+    outputs:
+      range: ${{ steps.changes.outputs.range }}
+      layer_envs: ${{ steps.changes.outputs.layer_envs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - id: changes
+        run: uv run --frozen --only-group ci bash ci/scripts/changes.sh "$SELECTION"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SELECTION: >-
+            ${{ github.event_name == 'pull_request' && format('--base=origin/{0}', github.base_ref)
+            || inputs.all && '--all' || '--since-last-success' }}
+
+  plan-pr:
+    # Pull requests from this repository only: a fork must never reach a self-hosted runner or the
+    # dev Terraform identity.
+    needs: changes
+    if: >-
+      ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(fromJSON(needs.changes.outputs.layer_envs), 'dev') }}
+    runs-on: ${{ fromJSON(vars.DEV_RUNNER_LABELS) }}
+    environment: infra-dev
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env: &terraform-env
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      DATABRICKS_AUTH_TYPE: azure-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the merge base with the base branch
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/tf-plan.sh dev "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: terraform-plan-dev
+          path: .cache/terraform/dev/summary.md
+          retention-days: 3
+          if-no-files-found: ignore
+
+  comment-pr:
+    # Posts (or updates) one comment with the dev plan. Separate from the plan so the job that can
+    # write to the pull request holds no cloud identity and runs on a hosted runner.
+    needs: plan-pr
+    if: ${{ !cancelled() && needs.plan-pr.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true # a plan that failed before planning left no summary
+        with:
+          name: terraform-plan-dev
+          path: plan
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_RESULT: ${{ needs.plan-pr.result }}
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- terraform-plan:dev -->';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const file = 'plan/summary.md';
+            const summary = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '_No plan summary: see the run._';
+            const heading = `## Terraform plan: dev (${process.env.PLAN_RESULT})`;
+            const note = `[Run](${run}) · test and prod are planned on main, before their approval.`;
+            // A comment holds 65536 characters; tf-plan.sh already cuts each layer's plan text.
+            const body = `${marker}\n${heading}\n\n${note}\n\n${summary}`.slice(0, 65000);
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const previous = comments.find((c) => c.user.type === 'Bot' && c.body.startsWith(marker));
+            if (previous) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+  dev:
+    needs: changes
+    if: >-
+      ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && contains(fromJSON(needs.changes.outputs.layer_envs), 'dev') }}
+    runs-on: ${{ fromJSON(vars.DEV_RUNNER_LABELS) }}
+    environment: infra-dev
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env: *terraform-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the commit of the last successful run
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/tf-apply.sh dev "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}
+
+  # Each later job needs every job before it, so a failure anywhere stops the chain while an
+  # environment without changes (skipped) does not.
+  plan-test:
+    needs: [changes, dev]
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main' && contains(fromJSON(needs.changes.outputs.layer_envs), 'test') }}
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: infra-test
+    timeout-minutes: 60
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }} # tf-plan.sh: any layer to apply
+    permissions:
+      contents: read
+      id-token: write
+    env: *terraform-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - id: plan
+        run: bash ci/scripts/tf-plan.sh test "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}
+
+  test:
+    needs: [changes, dev, plan-test]
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name != 'pull_request'
+      && needs.plan-test.result == 'success' && needs.plan-test.outputs.changes == 'true' }}
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: infra-test
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env: *terraform-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/tf-apply.sh test "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}
+
+  plan-prod:
+    needs: [changes, dev, plan-test, test]
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main' && contains(fromJSON(needs.changes.outputs.layer_envs), 'prod') }}
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: infra-prod
+    timeout-minutes: 60
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }} # tf-plan.sh: any layer to apply
+    permissions:
+      contents: read
+      id-token: write
+    env: *terraform-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - id: plan
+        run: bash ci/scripts/tf-plan.sh prod "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}
+
+  prod:
+    needs: [changes, dev, plan-test, test, plan-prod]
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name != 'pull_request'
+      && needs.plan-prod.result == 'success' && needs.plan-prod.outputs.changes == 'true' }}
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: infra-prod
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env: *terraform-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/tf-apply.sh prod "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}
+
+  plan-global:
+    # Layer 15 (account-wide objects): last, as the prod Terraform SP (layer 00 global_state_environment).
+    needs: [changes, dev, plan-test, test, plan-prod, prod]
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main' && contains(fromJSON(needs.changes.outputs.layer_envs), '_global') }}
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: infra-prod
+    timeout-minutes: 60
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }} # tf-plan.sh: any layer to apply
+    permissions:
+      contents: read
+      id-token: write
+    env: *terraform-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - id: plan
+        run: bash ci/scripts/tf-plan.sh _global "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}
+
+  global:
+    needs: [changes, dev, plan-test, test, plan-prod, prod, plan-global]
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name != 'pull_request'
+      && needs.plan-global.result == 'success' && needs.plan-global.outputs.changes == 'true' }}
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: infra-prod
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env: *terraform-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/tf-apply.sh _global "$RANGE"
+        env:
+          RANGE: ${{ needs.changes.outputs.range }}

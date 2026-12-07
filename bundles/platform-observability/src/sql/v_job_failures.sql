@@ -4,7 +4,7 @@
 -- CANCELLED, SKIPPED and BLOCKED are not failures of the job itself and are left out.
 -- Same run logic as v_job_runs (kept self-contained: view bodies cannot take parameters).
 
-CREATE OR REPLACE VIEW IDENTIFIER(:catalog || '.' || :schema || '.v_job_failures')
+CREATE OR REPLACE VIEW IDENTIFIER(:catalog).IDENTIFIER(:schema).v_job_failures
 COMMENT 'Job runs of the last 30 days whose last attempt failed, errored or timed out, with failed tasks and job tags. Source: system.lakeflow.'
 AS
 WITH jobs AS (

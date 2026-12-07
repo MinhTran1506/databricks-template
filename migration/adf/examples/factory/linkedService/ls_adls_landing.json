@@ -1,0 +1,9 @@
+{
+    "name": "ls_adls_landing",
+    "properties": {
+        "type": "AzureBlobFS",
+        "typeProperties": {
+            "url": "https://<<FILL_ME>>.dfs.core.windows.net/"
+        }
+    }
+}

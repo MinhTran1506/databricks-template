@@ -20,6 +20,9 @@ terraform.rc
 .databricks/
 .bundle/
 
+# --- CI scripts: Terraform plan texts and summaries (TF_OUT_DIR), downloaded schemas ---
+.cache/
+
 # --- Python ---
 __pycache__/
 *.py[cod]

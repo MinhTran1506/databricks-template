@@ -4,8 +4,8 @@ The backfill job (src/jobs/backfill_driver.py) takes `start_date` and `end_date`
 half-open windows [start, end) and processes each with a `replaceWhere` overwrite: re-running a
 window replaces its data instead of duplicating it, and a failure costs one window, not the whole
 range. Its `plan` task hands the windows to a `for_each` task as a task value (JSON); a repair run
-re-runs only the failed iterations, and a new run with `resume` skips the windows already logged
-as done (`pending_windows`).
+re-runs only the failed iterations, and a new run (`restart` false, the default) skips the windows
+already logged as done (`pending_windows`).
 
 Tables owned by a Lakeflow pipeline are not backfilled this way: use a ONCE append flow
 (`@dp.append_flow(once=True)`) for a one-off historical load, or a selective full refresh.

@@ -1,0 +1,79 @@
+# The converted Synapse examples (migration/synapse/examples) as SQL file tasks on the environment's
+# SQL warehouse, on the sample data of sample_data.sql, in the sql_examples schema:
+#   setup -> 01 CTAS -> 04 MERGE -> 05 procedure (load_date 2026-01-15) -> 07 loop (2026-01-16) -> 08 keys
+# One task after the other: 05 replaces a day of the table 01 builds, and each example reads the
+# sample tables setup puts back. The run settles what the documentation leaves open in examples 05
+# and 07 ([STATUS UNCONFIRMED]): a SQL file task runs a compound statement (BEGIN ... END), and
+# EXECUTE IMMEDIATE ... INTO a script variable. The integration suite checks the tables afterwards
+# (tests/integration/test_sql_examples.py; ci/scripts/test.sh integration sql-examples).
+# Examples 02, 03 and 06 create views and run on local Spark (tests/unit/test_synapse_examples.py).
+resources:
+  jobs:
+    reference_sql_examples:
+      name: ${var.product}_sql_examples
+      description: Runs the converted Synapse migration examples on sample data, on the SQL warehouse.
+      max_concurrent_runs: 1 # every run rebuilds the same sample tables
+      queue:
+        enabled: true
+      timeout_seconds: 1800
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      notification_settings:
+        no_alert_for_canceled_runs: true
+      tasks:
+        - task_key: setup
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../../../migration/synapse/examples/sample_data.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.sql_examples_schema}
+        - task_key: example_01_ctas
+          depends_on: [{ task_key: setup }]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../../../migration/synapse/examples/01_ctas_distribution/databricks.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.sql_examples_schema}
+        - task_key: example_04_merge
+          depends_on: [{ task_key: example_01_ctas }]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../../../migration/synapse/examples/04_upsert_merge/databricks.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.sql_examples_schema}
+        - task_key: example_05_procedure
+          depends_on: [{ task_key: example_04_merge }]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../../../migration/synapse/examples/05_stored_procedure/databricks.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.sql_examples_schema}
+              load_date: "2026-01-15"
+        - task_key: example_07_loop
+          depends_on: [{ task_key: example_05_procedure }]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../../../migration/synapse/examples/07_loop_over_tables/databricks.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.sql_examples_schema}
+              # Every active table has rows that day: the check passes (2026-01-15 would fail on invoices).
+              load_date: "2026-01-16"
+        - task_key: example_08_keys
+          depends_on: [{ task_key: example_07_loop }]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../../../migration/synapse/examples/08_identity_keys/databricks.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.sql_examples_schema}

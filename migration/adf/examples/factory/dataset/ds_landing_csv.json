@@ -1,0 +1,19 @@
+{
+    "name": "ds_landing_csv",
+    "properties": {
+        "linkedServiceName": {
+            "referenceName": "ls_adls_landing",
+            "type": "LinkedServiceReference"
+        },
+        "type": "DelimitedText",
+        "typeProperties": {
+            "location": {
+                "type": "AzureBlobFSLocation",
+                "fileSystem": "landing",
+                "folderPath": "crm/outlets"
+            },
+            "columnDelimiter": ";",
+            "firstRowAsHeader": true
+        }
+    }
+}

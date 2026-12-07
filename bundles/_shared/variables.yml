@@ -97,7 +97,9 @@ variables:
     description: Application ID of the environment's run SP (layer 30 output bundle_settings.run_as_service_principal).
     default: ""
   deploy_service_principal:
-    description: Application ID of the environment's deploy SP used by CI (layer 30 bundle_settings.deploy_service_principal).
+    description: >-
+      Application ID of the environment's deploy SP used by CI (layer 30
+      bundle_settings.deploy_service_principal).
     default: ""
   platform_admins_group:
     description: Platform team group (CAN_MANAGE on every deployed resource). <<FILL_ME>>

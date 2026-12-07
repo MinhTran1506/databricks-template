@@ -20,7 +20,9 @@ you need replay from a retention window.
   bootstrap servers and SASL/mTLS settings instead of the service credential.
 
 **Runs on** serverless Lakeflow Spark Declarative Pipelines, triggered (`reference_s04_streaming`).
-Set `continuous: true` for latency in seconds (always-on compute).
+For latency in seconds, keep the pipeline triggered and run it from a continuous job (resource-library
+`continuous_pipeline.job.yml`, always-on compute): the job allows standard mode, restarts and
+notifications, where the pipeline's own `continuous` flag is discouraged for new pipelines (not removed).
 
 ## Settings (pipeline configuration)
 

@@ -1,0 +1,118 @@
+{
+    "name": "pl_daily_orchestration",
+    "properties": {
+        "description": "Daily run: incremental and metadata-driven copies, then a row check that alerts when nothing arrived. AlertFailure follows the last step on failure or skip (generic error handling): it runs when any step fails.",
+        "folder": {
+            "name": "orchestration"
+        },
+        "activities": [
+            {
+                "name": "RunIncremental",
+                "type": "ExecutePipeline",
+                "dependsOn": [],
+                "typeProperties": {
+                    "pipeline": {
+                        "referenceName": "pl_sqlserver_incremental",
+                        "type": "PipelineReference"
+                    },
+                    "waitOnCompletion": true
+                }
+            },
+            {
+                "name": "RunMetadataCopy",
+                "type": "ExecutePipeline",
+                "dependsOn": [
+                    {
+                        "activity": "RunIncremental",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "pipeline": {
+                        "referenceName": "pl_metadata_driven_copy",
+                        "type": "PipelineReference"
+                    },
+                    "waitOnCompletion": true
+                }
+            },
+            {
+                "name": "CountTodaysRows",
+                "type": "Lookup",
+                "dependsOn": [
+                    {
+                        "activity": "RunMetadataCopy",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "source": {
+                        "type": "SqlDWSource",
+                        "sqlReaderQuery": "SELECT COUNT(*) AS row_count FROM etl.load_control WHERE loaded_on = CAST(GETDATE() AS date)"
+                    },
+                    "dataset": {
+                        "referenceName": "ds_control_table",
+                        "type": "DatasetReference"
+                    }
+                }
+            },
+            {
+                "name": "IfNothingLoaded",
+                "type": "IfCondition",
+                "dependsOn": [
+                    {
+                        "activity": "CountTodaysRows",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "expression": {
+                        "value": "@equals(activity('CountTodaysRows').output.firstRow.row_count, 0)",
+                        "type": "Expression"
+                    },
+                    "ifTrueActivities": [
+                        {
+                            "name": "AlertNoData",
+                            "type": "Web",
+                            "dependsOn": [],
+                            "typeProperties": {
+                                "url": "https://<<FILL_ME>>.logic.azure.com/workflows/no-data",
+                                "method": "POST",
+                                "body": {
+                                    "value": "@concat('{\"pipeline\":\"', pipeline().Pipeline, '\"}')",
+                                    "type": "Expression"
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name": "AlertFailure",
+                "type": "Web",
+                "dependsOn": [
+                    {
+                        "activity": "IfNothingLoaded",
+                        "dependencyConditions": [
+                            "Failed",
+                            "Skipped"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "url": "https://<<FILL_ME>>.logic.azure.com/workflows/failure",
+                    "method": "POST",
+                    "body": {
+                        "value": "@concat('{\"run\":\"', pipeline().RunId, '\"}')",
+                        "type": "Expression"
+                    }
+                }
+            }
+        ]
+    }
+}

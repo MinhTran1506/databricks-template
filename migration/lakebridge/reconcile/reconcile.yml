@@ -1,0 +1,44 @@
+# Lakebridge Reconcile configuration (ReconcileConfig, file version 2; Lakebridge v0.16).
+#
+# Reconcile compares a source system the Lakebridge documentation supports (SQL Server, Oracle,
+# Snowflake, Redshift, Teradata, BigQuery, Databricks) with the tables loaded into Unity Catalog.
+# Here: the ERP on SQL Server (Unity Catalog connection <env>_erp_sqlserver, Terraform layer 30
+# `connections`) against the domain catalog. Synapse is not in that list; Synapse tables are
+# compared by the reconciliation job of this toolkit (../../reconciliation).
+#
+# `databricks labs lakebridge configure-reconcile` writes this file to
+# /Workspace/Users/<you>/.lakebridge/reconcile.yml; keep this copy in the repository and copy the
+# answers from it. The table configuration lives next to it (recon_config_*.json in this folder).
+# Names are the dev environment's, after the repository's <env>_<source> and <env>_<domain>
+# convention (infra/envs/dev/30-databricks-workspace.tfvars). For test or prod change the dev_
+# prefix here and in the table configuration's file name, which embeds the connection name and
+# must match its case: a placeholder cannot stand in a file name Lakebridge looks up.
+version: 2
+
+# all = data (row and column comparison on join_columns) + schema; row = hash comparison without
+# keys; schema = column names and types only.
+report_type: all
+
+source:
+  # mssql covers SQL Server and Azure SQL. A documentation tab is titled "MS SQL Server (incl.
+  # Synapse)", but Synapse connections (TYPE sqldw) are not among remote_query's connection types.
+  dialect: mssql
+  # SQL Server database and schema of the source tables.
+  catalog: <<FILL_ME>>
+  schema: <<FILL_ME>>
+  # Required for every source except Databricks. Grant USE CONNECTION to the identity that runs
+  # Reconcile; no secrets are stored in Lakebridge (the connection holds them).
+  uc_connection_name: dev_erp_sqlserver
+
+target:
+  catalog: dev_sales
+  schema: silver
+
+# Where Lakebridge writes its results (tables main, metrics, details, aggregate_*) and the
+# dashboard's data: the platform catalog's reconciliation schema, next to the results of the
+# toolkit's own reconciliation job. Ask the platform team for a volume there if the run identity
+# cannot create one.
+metadata_config:
+  catalog: dev_platform
+  schema: reconciliation
+  volume: lakebridge_reconcile

@@ -1,0 +1,14 @@
+{
+    "name": "ds_control_table",
+    "properties": {
+        "linkedServiceName": {
+            "referenceName": "ls_synapse_dw",
+            "type": "LinkedServiceReference"
+        },
+        "type": "AzureSqlDWTable",
+        "typeProperties": {
+            "schema": "etl",
+            "table": "load_control"
+        }
+    }
+}

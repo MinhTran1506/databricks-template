@@ -1,5 +1,5 @@
 # Authentication is NOT configured here. Locally: `az login`. In CI: OIDC / workload identity
-# federation through ARM_USE_OIDC=true, ARM_CLIENT_ID, ARM_TENANT_ID (see docs/how-to/ci-auth.md).
+# federation through ARM_USE_OIDC=true, ARM_CLIENT_ID, ARM_TENANT_ID (see ci/README.md "Identities").
 
 provider "azurerm" {
   subscription_id = var.subscription_id

@@ -144,7 +144,10 @@ def test_delta_watermark_store_upserts_one_row_per_key(spark):
     assert create.startswith("CREATE TABLE IF NOT EXISTS test_reference.ops.jdbc_watermarks ")
     assert "COMMENT 'High marks of incremental JDBC extracts (dataplatform.ingestion.jdbc)'" in create
     assert "ON t.source_key = s.source_key" in merge
-    assert "'erp.ORDER_LINES' AS source_key, '2026-01-05 08:03:00.000000' AS high_mark" in merge
+    # Values travel as named parameters, never inside the SQL text.
+    assert ":source_key AS source_key, :high_mark AS high_mark" in merge
+    assert "erp.ORDER_LINES" not in merge
+    assert session.args[1] == {"source_key": "erp.ORDER_LINES", "high_mark": "2026-01-05 08:03:00.000000"}
 
 
 def test_delta_watermark_store_describes_its_table(spark):

@@ -25,7 +25,7 @@
 -- The RF02 exemption on the FROM line: sqlfluff reads the :catalog marker inside IDENTIFIER() as
 -- an unqualified column.
 
-CREATE OR REPLACE TABLE IDENTIFIER(:catalog || '.' || :ops_schema || '.table_maintenance_report')
+CREATE OR REPLACE TABLE IDENTIFIER(:catalog).IDENTIFIER(:ops_schema).table_maintenance_report
 CLUSTER BY AUTO
 COMMENT 'Predictive optimization per table of this catalog, last 30 days. Rebuilt daily. Source: system.storage.'
 AS
@@ -92,7 +92,7 @@ SELECT
     coalesce(o.vacuumed_bytes, 0) AS vacuumed_bytes,
     coalesce(o.estimated_dbu, 0) AS estimated_dbu,
     current_timestamp() AS reported_at
-FROM IDENTIFIER(:catalog || '.information_schema.tables') AS t -- noqa: RF02
+FROM IDENTIFIER(:catalog).information_schema.tables AS t -- noqa: RF02
 LEFT JOIN operations AS o
     ON t.table_schema = o.schema_name
         AND t.table_name = o.table_name

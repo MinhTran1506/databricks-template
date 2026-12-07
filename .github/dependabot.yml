@@ -1,0 +1,22 @@
+# Weekly update pull requests for the actions of .github/workflows and the Python lock file.
+# Each update runs the ci workflow like any pull request. Actions are pinned to commits with a
+# `# vX.Y.Z` comment, which Dependabot updates together; the new commit and version must also go
+# into ALLOWED_ACTIONS in tests/contract/test_ci.py (the contract test fails until then). The CLIs
+# (ci/versions.env, ci/tool-checksums.txt) are updated by hand: install-tools.sh --update-checksums.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]

@@ -1,0 +1,20 @@
+# Code owners review every pull request that touches their paths (branch protection on main:
+# "Require review from Code Owners"). The last matching line wins.
+#
+# Replace the teams (<<FILL_ME>>): the platform team owns what reaches cloud identities and
+# production (pipelines, CI scripts, Terraform); data product teams own their bundles.
+
+*                       @<<FILL_ME>>/data-platform
+
+# CI/CD and infrastructure: a change here can act as a deploy or Terraform identity.
+/.github/               @<<FILL_ME>>/platform-admins
+/.azuredevops/          @<<FILL_ME>>/platform-admins
+/ci/                    @<<FILL_ME>>/platform-admins
+/infra/                 @<<FILL_ME>>/platform-admins
+
+# Shared bundle settings and the library every bundle installs.
+/bundles/_shared/       @<<FILL_ME>>/platform-admins
+/src/dataplatform/      @<<FILL_ME>>/data-platform
+
+# One line per data product (from its README): its team reviews its bundle.
+/bundles/sales/orders/  @<<FILL_ME>>/grp-dbx-sales-owners

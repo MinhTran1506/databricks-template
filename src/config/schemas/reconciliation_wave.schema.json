@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "reconciliation_wave.schema.json",
+  "title": "Reconciliation wave",
+  "description": "Table pairs of a migration wave (migration/reconciliation/config/waves/*.yml), checked by migration/reconciliation/src/reconcile_wave.py, which validates the same rules in code. Column names are the target's.",
+  "type": "object",
+  "required": ["wave", "tables"],
+  "additionalProperties": false,
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "table": {
+      "type": "string",
+      "pattern": "^[^.\\s`]+\\.[^.\\s`]+$",
+      "description": "<schema>.<table>; the catalog is a job argument, different per environment."
+    },
+    "columns": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "\\S"},
+      "uniqueItems": true
+    },
+    "mapping": {
+      "type": "object",
+      "propertyNames": {"pattern": "\\S"},
+      "additionalProperties": {"type": "string", "pattern": "\\S"},
+      "description": "Column name -> text. Quote a column named on, off, yes or no: YAML reads those as booleans."
+    }
+  },
+  "properties": {
+    "wave": {"$ref": "#/$defs/name", "description": "Name of the wave; equals the file name."},
+    "description": {"type": "string"},
+    "tables": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Table names must be unique within the wave (checked by the loader).",
+      "items": {
+        "type": "object",
+        "required": ["name", "source", "target"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/$defs/name"},
+          "source": {"$ref": "#/$defs/table", "description": "Table in the source catalog (--source-catalog, the Synapse foreign catalog)."},
+          "target": {"$ref": "#/$defs/table", "description": "Migrated table in the target catalog (--target-catalog)."},
+          "filter": {"type": "string", "pattern": "\\S", "description": "SQL predicate on target column names, applied to both sides after renaming and casts."},
+          "column_mapping": {"$ref": "#/$defs/mapping", "description": "Source column name -> target column name."},
+          "casts": {"$ref": "#/$defs/mapping", "description": "Target column name -> Spark SQL type, applied to both sides."},
+          "keys": {"$ref": "#/$defs/columns", "description": "Business key of a row (the rows check)."},
+          "group_by": {"$ref": "#/$defs/columns", "description": "Grouping of the aggregates check (empty: one group)."},
+          "measures": {"$ref": "#/$defs/columns", "description": "Columns summed by the aggregates check."},
+          "tolerance": {"type": "number", "minimum": 0, "description": "Absolute difference allowed for every measure's sum (never for row counts)."},
+          "columns": {"$ref": "#/$defs/columns", "minItems": 1, "description": "Columns of column_hashes and rows; default: every column both sides have."},
+          "checks": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"enum": ["counts", "aggregates", "column_hashes", "rows"]},
+            "description": "Default: counts, aggregates (when group_by or measures are given) and column_hashes. rows runs only when a cheaper check fails, or alone."
+          }
+        },
+        "allOf": [
+          {
+            "if": {"required": ["checks"], "properties": {"checks": {"contains": {"const": "rows"}}}},
+            "then": {"required": ["keys"], "properties": {"keys": {"minItems": 1}}}
+          },
+          {
+            "if": {"required": ["checks"], "properties": {"checks": {"contains": {"const": "aggregates"}}}},
+            "then": {
+              "anyOf": [
+                {"required": ["group_by"], "properties": {"group_by": {"minItems": 1}}},
+                {"required": ["measures"], "properties": {"measures": {"minItems": 1}}}
+              ]
+            }
+          },
+          {
+            "if": {"required": ["tolerance"], "properties": {"tolerance": {"exclusiveMinimum": 0}}},
+            "then": {"required": ["measures"], "properties": {"measures": {"minItems": 1}}}
+          }
+        ]
+      }
+    }
+  }
+}

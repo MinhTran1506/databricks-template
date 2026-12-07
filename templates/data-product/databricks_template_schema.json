@@ -7,7 +7,7 @@
       "order": 1,
       "description": "Domain code (a key of `domains` in Terraform layer 30; the catalog is <env>_<domain>)",
       "default": "sales",
-      "pattern": "^[a-z][a-z0-9_]{1,30}$",
+      "pattern": "^[a-z][a-z0-9_]{1,29}$",
       "pattern_match_failure_message": "Use lower-case letters, digits and underscores, starting with a letter."
     },
     "product_name": {
@@ -141,5 +141,5 @@
       "enum": ["yes", "no"]
     }
   },
-  "success_message": "Created bundles/{{.domain}}/{{.product_name}}. Next: read its README.md, fill the <<FILL_ME>> values, run `databricks bundle validate --strict` and add CODEOWNERS.snippet / ci-paths.snippet to the repository files."
+  "success_message": "Created bundles/{{.domain}}/{{.product_name}}. Next: read its README.md, fill the <<FILL_ME>> values, run `databricks bundle validate --strict` and add CODEOWNERS.snippet to .github/CODEOWNERS and ci-paths.snippet to ci/bundle-paths.yml."
 }

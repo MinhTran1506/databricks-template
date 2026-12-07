@@ -1,0 +1,26 @@
+{
+    "name": "pl_clean_orders",
+    "properties": {
+        "description": "Types the raw orders and keeps the latest version per order (mapping data flow).",
+        "folder": {
+            "name": "transformation"
+        },
+        "activities": [
+            {
+                "name": "RunCleanOrders",
+                "type": "ExecuteDataFlow",
+                "dependsOn": [],
+                "typeProperties": {
+                    "dataflow": {
+                        "referenceName": "df_clean_orders",
+                        "type": "DataFlowReference"
+                    },
+                    "compute": {
+                        "coreCount": 8,
+                        "computeType": "General"
+                    }
+                }
+            }
+        ]
+    }
+}

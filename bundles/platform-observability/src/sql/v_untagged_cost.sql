@@ -1,21 +1,53 @@
 -- v_untagged_cost: daily cost that cannot be charged back, because the usage lacks at least one of
 -- the cost_center, domain or product tags. One row per day and workload, with the missing tags.
 --
--- Typical causes: a cluster or warehouse created by hand, a job created outside a bundle, a
--- serverless notebook or job without a usage policy. Fix the source; do not add exceptions here.
+-- A tag counts as present when the usage record, the job or the pipeline carries it (same rules
+-- as v_cost_daily: serverless usage carries the usage policy's tags, not the job's or pipeline's).
+-- Typical causes: a cluster or warehouse created by hand, a job or pipeline created outside a
+-- bundle, a serverless notebook without a usage policy, a workspace of another region (whose jobs
+-- system.lakeflow does not hold here). Fix the source; do not add exceptions here.
 -- Same cost logic as v_cost_daily (kept self-contained: view bodies cannot take parameters).
 
-CREATE OR REPLACE VIEW IDENTIFIER(:catalog || '.' || :schema || '.v_untagged_cost')
-COMMENT 'Daily list-price cost (USD) of usage missing cost_center, domain or product tags, by workload. Source: system.billing. Last 395 days.'
+CREATE OR REPLACE VIEW IDENTIFIER(:catalog).IDENTIFIER(:schema).v_untagged_cost
+COMMENT 'Daily list-price cost (USD) of usage missing cost_center, domain or product tags (on the usage, job and pipeline), by workload. Source: system.billing, system.lakeflow. Last 395 days.'
 AS
-WITH tagged_usage AS (
+WITH latest_jobs AS (
+    -- SCD2 history: the latest row of each job; deleted jobs keep their last tags.
+    SELECT
+        workspace_id,
+        job_id,
+        tags
+    FROM system.lakeflow.jobs
+    QUALIFY row_number() OVER (PARTITION BY workspace_id, job_id ORDER BY change_time DESC) = 1
+),
+
+latest_pipelines AS (
+    SELECT
+        workspace_id,
+        pipeline_id,
+        tags
+    FROM system.lakeflow.pipelines
+    QUALIFY row_number() OVER (PARTITION BY workspace_id, pipeline_id ORDER BY change_time DESC) = 1
+),
+
+tagged_usage AS (
     SELECT
         u.*,
         filter(
             array('cost_center', 'domain', 'product'),
-            tag -> coalesce(trim(u.custom_tags[tag]), '') = ''
+            tag -> coalesce(
+                nullif(trim(u.custom_tags[tag]), ''),
+                nullif(trim(j.tags[tag]), ''),
+                nullif(trim(p.tags[tag]), '')
+            ) IS NULL
         ) AS missing_tags
     FROM system.billing.usage AS u
+    LEFT JOIN latest_jobs AS j
+        ON u.workspace_id = j.workspace_id
+            AND u.usage_metadata.job_id = j.job_id
+    LEFT JOIN latest_pipelines AS p
+        ON u.workspace_id = p.workspace_id
+            AND u.usage_metadata.dlt_pipeline_id = p.pipeline_id
     WHERE u.usage_date >= current_date() - INTERVAL 395 DAYS
 )
 
