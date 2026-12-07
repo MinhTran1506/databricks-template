@@ -190,11 +190,19 @@ def validate_json(ci: Harness, config: dict) -> None:
         ("changes.sh", ("--everything",)),
         ("bundle-deploy-each.sh", ("test",)),
         ("bundle-deploy-each.sh", ("test", "bundles/reference")),  # not a JSON list
+        ("bundle-bind.sh", ("bundles/reference", "prod", "reference_e2e")),  # no ID
+        ("bundle-bind.sh", ("bundles/reference", "dev", "reference_e2e", "123")),  # dev deploys copies
+        ("bundle-bind.sh", ("bundles/reference", "prod", "a b", "123")),
+        ("bundle-bind.sh", ("bundles/reference", "prod", "reference_e2e", "12;id")),
+        ("bundle-bind.sh", ("bundles/reference", "prod", "reference_e2e", "-t")),
+        ("bundle-bind.sh", ("bundles/reference", "prod", "--force-lock", "123")),  # a key is not an option
         ("install-tools.sh", ()),
         ("install-tools.sh", ("uv", "java")),
         ("install-tools.sh", ("--update-checksums", "uv")),
         ("install-tools.sh", ("uv", "--check-checksums")),
         ("report-incomplete.sh", ("test",)),
+        ("docs.sh", ("--publish",)),
+        ("docs.sh", ("--serve", "extra")),
     ],
 )
 def test_usage_errors_exit_2_before_running_anything(ci, script, args):
@@ -300,6 +308,69 @@ def test_deploy_each_of_an_empty_list_deploys_nothing(ci):
     result = ci.run("bundle-deploy-each.sh", "prod", "[]")
     assert result.returncode == 0, result.stderr
     assert ci.calls() == []
+
+
+# Binds run as the target's deploy SP, so the binding lands in the deployment state CI deploys from
+# (docs/how-to/adopt-existing-job.md); the plan shows what the pending deployment will do.
+
+
+def test_bind_validates_binds_then_shows_the_plan_of_the_next_deployment(ci):
+    validate_json(ci, CONFORMING)
+    result = ci.run("bundle-bind.sh", "bundles/reference", "prod", "reference_e2e", "123456789")
+    assert result.returncode == 0, result.stderr
+    assert ci.commands("databricks") == [
+        "databricks bundle validate --strict -t prod -o json",
+        "databricks bundle deployment bind reference_e2e 123456789 -t prod --auto-approve",
+        "databricks bundle plan -t prod",
+    ]
+    assert all(c.cwd.endswith("/bundles/reference") for c in ci.calls("databricks"))
+
+
+def test_bind_takes_a_pipeline_id(ci):
+    validate_json(ci, CONFORMING)
+    pipeline = "0123abcd-4567-89ef-0123-456789abcdef"
+    result = ci.run("bundle-bind.sh", "bundles/reference", "test", "s06_silver", pipeline)
+    assert result.returncode == 0, result.stderr
+    assert f"databricks bundle deployment bind s06_silver {pipeline} -t test --auto-approve" in ci.commands()
+
+
+def test_unbind_releases_the_key_and_keeps_the_object(ci):
+    validate_json(ci, CONFORMING)
+    result = ci.run("bundle-bind.sh", "bundles/reference", "prod", "reference_e2e", "unbind")
+    assert result.returncode == 0, result.stderr
+    assert ci.commands("databricks")[1:] == [
+        "databricks bundle deployment unbind reference_e2e -t prod",
+        "databricks bundle plan -t prod",
+    ]
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/feature"},
+        {"TF_BUILD": "True", "BUILD_SOURCEBRANCH": "refs/heads/feature"},
+    ],
+)
+def test_bind_fails_loudly_outside_main(ci, branch):
+    """A skipped job would end green with nothing bound; the script refuses instead, before any call."""
+    result = ci.run("bundle-bind.sh", "bundles/reference", "prod", "reference_e2e", "123", **branch)
+    assert result.returncode == 1
+    assert "main" in result.stderr
+    assert ci.calls() == []
+
+
+@pytest.mark.parametrize("branch", [{"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main"}, {}])
+def test_bind_runs_from_main_and_locally(ci, branch):
+    validate_json(ci, CONFORMING)
+    result = ci.run("bundle-bind.sh", "bundles/reference", "test", "reference_e2e", "123", **branch)
+    assert result.returncode == 0, result.stderr
+
+
+def test_bind_stops_on_a_conformance_violation(ci):
+    validate_json(ci, NOT_CONFORMING)
+    result = ci.run("bundle-bind.sh", "bundles/reference", "test", "reference_e2e", "123")
+    assert result.returncode == 1
+    assert ci.commands("databricks") == ["databricks bundle validate --strict -t test -o json"]
 
 
 # --- re-runs of main -------------------------------------------------------------------------------
@@ -615,6 +686,14 @@ def test_lint_fails_when_a_tool_release_has_no_pinned_checksum(ci, tmp_path):
     assert "failed: tool checksums" in result.stderr
 
 
+def test_lint_fails_when_the_configuration_reference_is_stale(ci):
+    ci.exit("UV_RUN_PYTHON_CI_SCRIPTS_CONFIG_REFERENCE_PY", 1)
+    result = ci.run("lint.sh")
+    assert result.returncode == 1
+    assert "uv run --frozen python ci/scripts/config_reference.py --check" in ci.commands("uv")
+    assert "failed: configuration reference" in result.stderr
+
+
 def test_lint_passes_when_every_check_passes(ci):
     result = ci.run("lint.sh")
     assert result.returncode == 0, result.stderr
@@ -639,7 +718,60 @@ def test_lint_passes_when_every_check_passes(ci):
 def test_test_modes(ci, mode, expected):
     result = ci.run("test.sh", mode, "-q")
     assert result.returncode == 0, result.stderr
-    assert ci.commands("uv") == [f"{expected} -q"]
+    commands = ci.commands("uv")
+    assert commands[0] == f"{expected} -q"
+    # Only the unit suite also runs the data products' own tests (see the test below).
+    assert len(commands) == (1 + len(PRODUCTS) if mode == "unit" else 1)
+
+
+PRODUCTS = sorted(p.parent.relative_to(REPO_ROOT).as_posix() for p in REPO_ROOT.glob("bundles/*/*/pyproject.toml"))
+
+
+def test_unit_tests_run_each_products_own_tests_with_its_settings(ci):
+    """bundles/<domain>/<product>/tests have their own pytest settings (-c: pythonpath src); without
+    this step CI never runs them. They run from the repository root, in its environment."""
+    assert PRODUCTS, "the example product has a pyproject.toml"
+    result = ci.run("test.sh", "unit")
+    assert result.returncode == 0, result.stderr
+    for product in PRODUCTS:
+        expected = f"uv run --frozen pytest -c {product}/pyproject.toml --rootdir {product} {product}/tests"
+        assert expected in ci.commands("uv")
+
+
+def test_a_product_run_that_collects_nothing_is_not_a_failure(ci):
+    """`test.sh unit -k <expression>` selects tests across the suites: pytest exits 5 for a suite
+    without a match, which is no failure of the product's tests."""
+    ci.exit("UV_RUN_PYTEST_BUNDLES_SALES_ORDERS_PYPROJECT_TOML", 5)
+    result = ci.run("test.sh", "unit", "-k", "nothing_matches")
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_selection_that_matches_only_a_products_tests_still_runs_them(ci):
+    """`-k` matching nothing in the repository's own suites (exit 5) must not stop the product run."""
+    ci.exit("UV_RUN_PYTEST_NOT_DELTA", 5)
+    result = ci.run("test.sh", "unit", "-k", "only_in_a_product")
+    assert result.returncode == 0, result.stderr
+    assert any("-c bundles/sales/orders/pyproject.toml" in c for c in ci.commands("uv"))
+
+
+def test_a_selection_that_matches_nothing_anywhere_fails(ci):
+    """A typo in `-k` must not pass for a green run: pytest's exit 5 survives when no suite ran a test."""
+    ci.exit("UV_RUN_PYTEST", 5)
+    result = ci.run("test.sh", "unit", "-k", "nothing_matches")
+    assert result.returncode == 5
+
+
+def test_explicit_test_paths_do_not_run_the_products_tests(ci):
+    """`just test tests/unit/test_x.py` picks tests: the product suites are not run with that path too."""
+    result = ci.run("test.sh", "unit", "tests/unit/test_changed_layers.py", "-x")
+    assert result.returncode == 0, result.stderr
+    main_suites = "uv run --frozen pytest -m not delta tests/unit tests/contract tests/data_quality"
+    assert ci.commands("uv") == [f"{main_suites} tests/unit/test_changed_layers.py -x"]
+
+
+def test_a_failing_product_test_fails_the_run(ci):
+    ci.exit("UV_RUN_PYTEST_BUNDLES_SALES_ORDERS_PYPROJECT_TOML", 1)
+    assert ci.run("test.sh", "unit").returncode == 1
 
 
 @pytest.mark.parametrize(
@@ -722,6 +854,37 @@ def test_suites_that_must_run_in_ci_fail_instead_of_skipping(ci):
     for mode, variable in (("bundles", "REQUIRE_DATABRICKS_CLI"), ("delta", "REQUIRE_DELTA")):
         result = ci.run("test.sh", mode)
         assert f"{variable}=1" in result.stderr, mode
+
+
+# --- docs ------------------------------------------------------------------------------------------
+
+
+def test_docs_builds_the_site_strictly_with_only_the_docs_dependencies(ci, tmp_path):
+    site = tmp_path / "site"
+    result = ci.run("docs.sh", SITE_DIR=site.as_posix())
+    assert result.returncode == 0, result.stderr
+    assert ci.commands("uv") == [
+        f"uv run --frozen --only-group docs mkdocs build --strict --site-dir {site.as_posix()}"
+    ]
+
+
+def test_docs_without_a_site_folder_only_checks_the_build(ci):
+    result = ci.run("docs.sh")
+    assert result.returncode == 0, result.stderr
+    (command,) = ci.commands("uv")
+    assert command.startswith("uv run --frozen --only-group docs mkdocs build --strict --site-dir ")
+    assert "/site" in command
+
+
+def test_docs_serves_a_strict_preview(ci):
+    result = ci.run("docs.sh", "--serve")
+    assert result.returncode == 0, result.stderr
+    assert ci.commands("uv") == ["uv run --frozen --only-group docs mkdocs serve --strict"]
+
+
+def test_docs_fails_when_the_build_does(ci):
+    ci.exit("UV_RUN", 1)
+    assert ci.run("docs.sh").returncode == 1
 
 
 # --- tool versions ---------------------------------------------------------------------------------

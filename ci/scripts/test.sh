@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The test suites as CI runs them. Extra arguments go to pytest.
 #
-#   ci/scripts/test.sh unit      # unit, contract and data-quality tests (local Spark, Java 17 or 21)
+#   ci/scripts/test.sh unit      # unit, contract and data-quality tests, then each product's own tests
+#                                # (local Spark, Java 17 or 21)
 #   ci/scripts/test.sh bundles   # bundle validate --strict for every target against the fake workspace
 #   ci/scripts/test.sh delta     # MERGE and write tests on local Delta Lake (downloads the Delta jars)
 #   ci/scripts/test.sh integration reset|e2e-1|e2e-2|sql-examples
@@ -59,7 +60,32 @@ load_versions
 
 case "$mode" in
 unit)
-  run uv run --frozen pytest -m "not delta" tests/unit tests/contract tests/data_quality "$@"
+  # pytest exits 5 when a `-k` or `-m` selection collects nothing in a suite. The suites below are
+  # selected together, so that is no failure of one of them; the run fails (5) only when no suite
+  # ran a test, so a typo in the selection never passes as green.
+  collected=0
+  code=0
+  run uv run --frozen pytest -m "not delta" tests/unit tests/contract tests/data_quality "$@" || code=$?
+  ((code == 0 || code == 5)) || exit "$code"
+  ((code != 0)) || collected=1
+  # Each data product's own tests (bundles/<domain>/<product>/tests), with the product's pytest
+  # settings (-c: pythonpath src) in the repository's environment, run from the root. Not when the
+  # caller named test files or folders: that selects specific tests, and a path appended to the
+  # product's command would run it a second time under the product's settings.
+  products=true
+  for arg in "$@"; do
+    [[ ! -e "$arg" ]] || products=false
+  done
+  if [[ "$products" == true ]]; then
+    for project in bundles/*/*/pyproject.toml; do
+      [[ -d "$(dirname "$project")/tests" ]] || continue
+      code=0
+      run uv run --frozen pytest -c "$project" --rootdir "$(dirname "$project")" "$(dirname "$project")/tests" "$@" || code=$?
+      ((code == 0 || code == 5)) || exit "$code"
+      ((code != 0)) || collected=1
+    done
+  fi
+  ((collected == 1)) || exit 5
   ;;
 bundles)
   log "REQUIRE_DATABRICKS_CLI=1 (DATABRICKS_CLI=${DATABRICKS_CLI:-databricks on PATH})"

@@ -14,7 +14,7 @@ Rules (infra/README.md "Apply the layers"):
 Linter settings (.tflint.hcl, .checkov.yaml) are checked by tf-check.sh, not planned.
 Renamed files count for their old and their new path (`git diff --no-renames`).
 
-Order: environment by environment (dev, test, prod, then others by name), layers 10 -> 20 -> 30;
+Order: environment by environment (dev, test, prod), layers 10 -> 20 -> 30;
 the global layer last, because it runs as the prod Terraform SP (layer 00 `global_state_environment`)
 behind the strictest approval.
 
@@ -52,13 +52,29 @@ CHECK_FILES = (
 
 
 def ordered_envs(names: Iterable[str]) -> list[str]:
-    """dev, test, prod first (promotion order), other environments (a uat) by name; never _global."""
+    """dev, test, prod first (promotion order), any other name after them; never _global.
+
+    CI never reaches the "any other name" case: `environments()` refuses a folder outside
+    `_KNOWN_ORDER` before anything is ordered.
+    """
     names = {n for n in names if n != GLOBAL}
     return [n for n in _KNOWN_ORDER if n in names] + sorted(names - set(_KNOWN_ORDER))
 
 
 def environments(envs_dir: Path = ENVS_DIR) -> list[str]:
-    return ordered_envs(p.name for p in envs_dir.iterdir() if p.is_dir())
+    """The environments under infra/envs, in promotion order; an environment CI cannot plan fails.
+
+    The workflows have plan and apply jobs for the environments of _KNOWN_ORDER only: a change under
+    another infra/envs/<env>/ would be listed as changed and then planned by no job.
+    """
+    names = {p.name for p in envs_dir.iterdir() if p.is_dir()} - {GLOBAL}
+    unknown = sorted(names - set(_KNOWN_ORDER))
+    if unknown:
+        raise SystemExit(
+            f"error: infra/envs/{', '.join(unknown)}: not a CI environment; add it to _KNOWN_ORDER in "
+            "ci/scripts/changed_layers.py and to the workflows (docs/how-to/add-environment.md)"
+        )
+    return ordered_envs(names)
 
 
 def _pairs_of(path: str, envs: Sequence[str]) -> set[tuple[str, str]]:
@@ -128,7 +144,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     source.add_argument("--files", type=Path, help="file with one changed path per line")
     source.add_argument("--all", action="store_true", help="every layer of every environment")
     parser.add_argument("--head", default="HEAD")
-    parser.add_argument("--env", help="keep one environment (dev, test, prod or _global)")
+    parser.add_argument(
+        "--env",
+        help="keep one environment (dev, test, prod or _global); a folder under infra/envs that CI does not know fails every run",
+    )
     parser.add_argument("--format", choices=("json", "lines"), default="lines")
     parser.add_argument("--checks", action="store_true", help="print whether tf-check.sh must run (true/false)")
     return parser.parse_args(argv)

@@ -103,6 +103,17 @@ def test_environments_come_from_the_envs_folder(cl, tmp_path):
     assert cl.environments(tmp_path) == ["dev", "test", "prod"]
 
 
+def test_an_environment_ci_does_not_know_fails(cl, tmp_path):
+    # Only dev, test and prod have plan and apply jobs: a change under infra/envs/uat/ would be
+    # listed as changed and then planned by no job, so the run would pass without planning it.
+    for name in ("dev", "test", "uat", "prod"):
+        (tmp_path / name).mkdir()
+    with pytest.raises(SystemExit) as raised:
+        cl.environments(tmp_path)
+    message = str(raised.value)
+    assert "uat" in message and "_KNOWN_ORDER" in message and "add-environment" in message
+
+
 def test_main_filters_one_environment_and_prints_a_matrix(cl, tmp_path, capsys):
     files = tmp_path / "files.txt"
     files.write_text("infra/layers/20-databricks-account/main.tf\n", encoding="utf-8", newline="\n")

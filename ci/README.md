@@ -13,6 +13,8 @@ options behave alike and a developer runs the same commands locally (`justfile`)
 | Test | merge to `main` | changed bundles to test; the integration suite when `bundles/reference` (or what it uses) changed | `workflows/cd-bundles.yml` | `pipelines/cd-bundles.yml` |
 | Prod | after Test | the changed bundles to prod, after the prod *approval* | `workflows/cd-bundles.yml` | `pipelines/cd-bundles.yml` |
 | Dev (optional) | manual run, any branch | the bundles changed since `main` to the shared dev workspace, as the dev deploy SP | `cd-bundles.yml`, `environment: dev` | `cd-bundles.yml`, `environment: dev` |
+| Bind (manual) | by hand, from `main` | binds a bundle resource to an existing job or pipeline in test or prod (or releases it) as that environment's deploy SP, then prints the plan ([adopt an existing job](../docs/how-to/adopt-existing-job.md)) | `workflows/bundle-bind.yml` | `pipelines/bundle-bind.yml` |
+| Docs | every pull request to `main`, every commit on `main` | `mkdocs build --strict` of the documentation site; on GitHub, optionally published to Pages from `main` ("Documentation site") | `workflows/docs.yml` | `pipelines/ci.yml` (job `docs`) |
 
 Engineers deploy their own work to their dev target themselves (`just deploy <bundle> <profile>`);
 CI deploys test and prod only from `main`.
@@ -27,9 +29,11 @@ CI deploys test and prod only from `main`.
 | `changed_bundles.py`, `changed_layers.py` | the change detection behind `changes.sh` (registry `ci/bundle-paths.yml`, layer order) |
 | `last_success.py` | the commit of the pipeline's newest successful run on `main` (GitHub or Azure DevOps API) |
 | `bundle-validate.sh`, `bundle-deploy.sh`, `bundle-deploy-each.sh`, `bundle-run.sh` | validate (with the conformance check `check_bundle_conformance.py`), deploy one bundle or a list, run a job and wait |
+| `bundle-bind.sh` | bind one resource of a bundle to an existing job or pipeline in test or prod, or release it, then show the next deployment's plan |
 | `tf-check.sh`, `tf-plan.sh`, `tf-apply.sh` | offline Terraform checks; plan; plan and apply layer by layer |
 | `export-versions.sh` | hand `ci/versions.env` to the CI system; on GitHub, also keep the Azure CLI login in the job's temporary folder (`AZURE_CONFIG_DIR`) |
 | `install-tools.sh <tool>...`, `--update-checksums`, `--check-checksums` | install uv, the Databricks CLI, Terraform and tflint from their releases, refusing an archive whose SHA-256 differs from `ci/tool-checksums.txt`; write that file after a version change; check that it covers every release (`lint.sh`) |
+| `docs.sh [--serve]` | the documentation site: `mkdocs build --strict` into `SITE_DIR` (a check without it), or a local preview |
 | `report-incomplete.sh` | fail an Azure DevOps run of `main` that skipped a stage it needed (an approval timed out) |
 | `check_ado_pipelines.py` | the Azure Pipelines YAML against the pinned schema; template references and parameters |
 
@@ -106,9 +110,13 @@ cannot enforce them.
 | Environments | `dev` (no reviewers, any branch: the manual shared-dev run), `test` (deployment branches: `main`), `prod` (`main`, required reviewers), `infra-dev` (no branch rule: pull request plans), `infra-test` and `infra-prod` (`main`, required reviewers). On `prod`, `infra-test` and `infra-prod`: **Prevent self-reviews** on, **Allow administrators to bypass** off |
 | Environment variables | `AZURE_CLIENT_ID`: that environment's deploy SP (`dev`, `test`, `prod`) or Terraform SP (`infra-*`), from layer 00's `service_principal_application_ids` |
 | Repository variables | `AZURE_TENANT_ID`; `DEV_RUNNER_LABELS` and `RELEASE_RUNNER_LABELS`: the labels of the two self-hosted runner groups ("Runners") as JSON lists, e.g. `["self-hosted", "linux", "lakehouse-dev"]` and `["self-hosted", "linux", "lakehouse-release"]` |
-| Runner groups | one per trust level, each limited to this repository; the release group also to the selected workflows `terraform.yml` and `cd-bundles.yml` at `refs/heads/main` |
-| Branch protection of `main` | pull request required, **Require review from Code Owners**, **Dismiss stale pull request approvals when new commits are pushed**, **Require approval of the most recent reviewable push**, the `ci` checks required, **Do not allow bypassing the above settings**, no force pushes |
+| Runner groups | one per trust level, each limited to this repository; the release group also to the selected workflows `terraform.yml`, `cd-bundles.yml` and `bundle-bind.yml` at `refs/heads/main` |
+| Branch protection of `main` | pull request required, **Require review from Code Owners**, **Dismiss stale pull request approvals when new commits are pushed**, **Require approval of the most recent reviewable push**, the `ci` checks and the `docs` build (`docs.yml`) required, **Do not allow bypassing the above settings**, no force pushes |
 | Actions | workflow permissions read-only; allowed actions: the ones in `ALLOWED_ACTIONS` (`tests/contract/test_ci.py`), **Require actions to be pinned to a full-length commit SHA**; fork pull requests: **Require approval for all external contributors**, no write tokens or secrets for fork workflows |
+
+Optional, only to publish the documentation site to GitHub Pages ("Documentation site"): the
+repository variable `DOCS_PUBLISH` (`true`), Settings > Pages > Source "GitHub Actions", and a
+deployment branch rule for `main` in the `github-pages` environment that GitHub creates.
 
 Approvals: reviewers of `infra-test` and `infra-prod` approve twice per environment: the plan job
 (the identity comes with the environment, so even planning needs it; its summary shows the plan),
@@ -129,8 +137,8 @@ Project settings. All of them are required: test and prod are planned without an
 ("Accepted risks"), which is safe only while nobody can change what a run of `main` executes
 outside a reviewed pull request.
 
-1. Create three pipelines from existing YAML: `.azuredevops/pipelines/ci.yml`, `cd-bundles.yml`,
-   `terraform.yml`. Fill in `.azuredevops/templates/variables.yml` (`DEV_POOL`, `RELEASE_POOL`,
+1. Create four pipelines from existing YAML: `.azuredevops/pipelines/ci.yml`, `cd-bundles.yml`,
+   `terraform.yml`, `bundle-bind.yml`. Fill in `.azuredevops/templates/variables.yml` (`DEV_POOL`, `RELEASE_POOL`,
    `SERVICE_CONNECTION_PREFIX`). Restrict "Edit build pipeline", "Delete build pipeline" and "Edit
    queue build configuration" (pipeline security) to the platform administrators, and define no
    pipeline variables in the UI: a variable such as `BASH_ENV` would run code in every step.
@@ -141,7 +149,7 @@ outside a reviewed pull request.
    pull request plans run from `refs/pull/*`). Grant each connection only to the pipelines that use
    it.
 3. Agent pools `DEV_POOL` and `RELEASE_POOL` ("Runners"): the release pool gets the same Branch
-   control check; grant each pool only to `cd-bundles` and `terraform`.
+   control check; grant each pool only to `cd-bundles`, `terraform` and `bundle-bind`.
 4. Environments `dev`, `test`, `prod`, `infra-dev`, `infra-test`, `infra-prod`; **Approvals** on
    `prod`, `infra-test` and `infra-prod`, with approvers not allowed to approve their own runs.
 5. Branch policy of `main`: required reviewers (per path: `.azuredevops/`, `ci/`, `infra/`,
@@ -194,7 +202,8 @@ runners never run a dev job, and every runner is:
   after use);
 - under an OS user of its own;
 - in a runner group or pool reachable only as above: on GitHub, the release group is limited to
-  this repository and to `terraform.yml` and `cd-bundles.yml` at `refs/heads/main`; on Azure
+  this repository and to `terraform.yml`, `cd-bundles.yml` and `bundle-bind.yml` at
+  `refs/heads/main`; on Azure
   DevOps, the release pool has a Branch control check for `refs/heads/main`.
 
 Fork pull requests never reach them: the workflows skip forks, and the settings (fork approval,
@@ -227,6 +236,27 @@ The flag is not bound to the list you read: it approves every deletion of that r
 bundle it deploys, in test and then in prod (every bundle with `all`). Run it from `main` right
 after the failed run, with the same selection, and check the deploy log of each environment.
 
+## Documentation site
+
+`docs.sh` builds `mkdocs.yml` with `--strict` and every MkDocs check at `warn`: a link or anchor to
+nothing, a page left out of the nav, or a repository link to a file that does not exist fails the
+build (docs/hooks/repository.py). Both options run it on every pull request and commit on `main`,
+offline, on hosted runners.
+
+Publishing is optional and, by default, off:
+
+- **GitHub Pages** (`docs.yml`, job `publish`): set the repository variable `DOCS_PUBLISH` to `true`
+  and Settings > Pages > Source to "GitHub Actions". The job runs only on `main`, in GitHub's
+  `github-pages` environment (add a branch rule for `main` there), with `pages: write` and
+  `id-token: write` and no cloud identity. A Pages site of a private repository can be restricted to
+  readers of the repository only on GitHub Enterprise Cloud (private publishing); on other plans it
+  is public, so keep `DOCS_PUBLISH` unset for internal documentation.
+- **Azure DevOps**: not automated. Alternatives: publish the built folder (`SITE_DIR`) to an Azure
+  Static Web App with Entra ID sign-in, or to a storage account static website behind a private
+  endpoint, from a release job like the deployments; or read the Markdown in Azure Repos.
+- **Links to repository files** that are not pages show as code unless `extra.repository.file_url`
+  in `mkdocs.yml` names the repository's file URL (examples in the file).
+
 ## Choose one option
 
 Keep the option of your platform and delete the other:
@@ -249,7 +279,7 @@ and a pull request like any other, through the same pipelines.
 
 | Tool | Use |
 |---|---|
-| `justfile` | `uv run just` lists the recipes: `setup`, `lint`, `test`, `validate <bundle> [target]`, `deploy <bundle> <profile>` (dev only), `new-product <domain> <profile>`, `tf-plan <layer> <env>`, `integration <stage> <profile> <schema prefix>` |
+| `justfile` | `uv run just` lists the recipes: `setup`, `lint`, `test`, `validate <bundle> [target]`, `deploy <bundle> <profile>` (dev only), `new-product <domain> <profile>`, `tf-plan <layer> <env>`, `integration <stage> <profile> <schema prefix>`, `docs`, `docs-serve` |
 | `.pre-commit-config.yaml` | git hooks (`just setup`): the same linters on the files of a commit, terraform fmt, tflint, checkov, gitleaks |
 | `.devcontainer/` | Python, Java, Azure CLI and the CLIs at `ci/versions.env` versions, then `uv sync` and the hooks |
 
@@ -266,7 +296,7 @@ the places that cannot read it). A change redeploys every bundle, like any share
   bundle, run per wave when the migration team decides; the integration suite covers only the
   reference data. On the first wave, check the pushdown of `counts` and `aggregates` (`EXPLAIN`),
   `tinyint` values above 127 and `char(n)` padding (docs/migration/reconciliation.md).
-- Documentation build (`docs.yml`, MkDocs `--strict`): added with the documentation (Phase 7).
+- Publishing the documentation site from Azure DevOps ("Documentation site").
 
 ## Accepted risks
 
@@ -297,3 +327,8 @@ the places that cannot read it). A change redeploys every bundle, like any share
 - Local tooling (the devcontainer image and features, the gitleaks pre-commit hook) uses version
   tags, not digests or commits. It runs on developer machines, never in CI.
 - A run waiting for the prod approval delays the next deployment to test (one run at a time).
+- The documentation site's diagrams load Mermaid in the reader's browser from Material's CDN
+  (`unpkg.com/mermaid@11`, a floating major version): readers' browsers fetch a third-party script.
+  The page contents never leave the site. To keep a published site self-contained, put a pinned
+  `mermaid.min.js` under `docs/` and list it in `extra_javascript`: Material uses an already loaded
+  Mermaid instead of fetching one.

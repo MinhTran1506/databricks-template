@@ -40,6 +40,7 @@ def good_config() -> dict:
                     "name": "orders",
                     "tags": dict(TAGS),
                     "environments": [{"environment_key": "default", "spec": {"environment_version": "6"}}],
+                    "performance_target": "STANDARD",
                     "tasks": [{"task_key": "run", "pipeline_task": {"pipeline_id": "1"}}],
                 }
             },
@@ -102,6 +103,54 @@ def test_classic_job_compute_needs_a_reason():
     assert any("classic_compute_reason" in v for v in conformance.check(cfg, "prod"))
     job["tags"]["classic_compute_reason"] = "R library not available on serverless"
     assert conformance.check(cfg, "prod") == []
+
+
+def _without_performance_target(tasks: list[dict], job_clusters: list[dict] | None = None) -> dict:
+    cfg = good_config()
+    job = cfg["resources"]["jobs"]["orders"]
+    job.pop("performance_target")
+    job["tasks"] = tasks
+    if job_clusters:
+        job["job_clusters"] = job_clusters
+        job["tags"]["classic_compute_reason"] = "JDBC driver"
+    return cfg
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"task_key": "t", "pipeline_task": {"pipeline_id": "1"}},
+        {"task_key": "t", "spark_python_task": {"python_file": "x.py"}, "environment_key": "default"},
+        {"task_key": "t", "for_each_task": {"inputs": "[]", "task": {"task_key": "i", "notebook_task": {}}}},
+    ],
+    ids=["pipeline", "python", "for_each"],
+)
+def test_jobs_with_serverless_tasks_choose_a_performance_mode(task):
+    # Without performance_target a serverless job runs PERFORMANCE_OPTIMIZED, the costlier mode.
+    violations = conformance.check(_without_performance_target([task]), "prod")
+    assert any("performance_target" in v for v in violations)
+
+
+def test_a_pipeline_task_follows_the_job_mode_even_next_to_classic_tasks():
+    tasks = [
+        {"task_key": "extract", "spark_python_task": {"python_file": "x.py"}, "job_cluster_key": "c"},
+        {"task_key": "transform", "pipeline_task": {"pipeline_id": "1"}},
+    ]
+    cfg = _without_performance_target(tasks, [{"job_cluster_key": "c", "new_cluster": {}}])
+    assert any("performance_target" in v for v in conformance.check(cfg, "prod"))
+
+
+@pytest.mark.parametrize(
+    "tasks",
+    [
+        [{"task_key": "q", "sql_task": {"warehouse_id": "w", "file": {"path": "q.sql"}}}],
+        [{"task_key": "x", "spark_python_task": {"python_file": "x.py"}, "job_cluster_key": "c"}],
+    ],
+    ids=["sql_warehouse", "classic"],
+)
+def test_jobs_without_serverless_tasks_need_no_performance_mode(tasks):
+    clusters = [{"job_cluster_key": "c", "new_cluster": {}}] if "job_cluster_key" in tasks[0] else None
+    assert conformance.check(_without_performance_target(tasks, clusters), "prod") == []
 
 
 def test_job_clusters_count_as_classic():

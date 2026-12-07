@@ -17,4 +17,4 @@
 /src/dataplatform/      @<<FILL_ME>>/data-platform
 
 # One line per data product (from its README): its team reviews its bundle.
-/bundles/sales/orders/  @<<FILL_ME>>/sales-data
+/bundles/sales/orders/  @<<FILL_ME>>/grp-dbx-sales-owners

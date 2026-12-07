@@ -96,7 +96,7 @@ def test_example_product_snippet_is_its_registry_entry():
 
 GITHUB = REPO_ROOT / ".github"
 WORKFLOWS = GITHUB / "workflows"
-WORKFLOW_FILES = ("ci.yml", "cd-bundles.yml", "terraform.yml")
+WORKFLOW_FILES = ("ci.yml", "cd-bundles.yml", "terraform.yml", "docs.yml", "bundle-bind.yml")
 github_option = pytest.mark.skipif(not WORKFLOWS.is_dir(), reason="GitHub Actions option removed (ci/README.md)")
 
 
@@ -119,6 +119,9 @@ ALLOWED_ACTIONS = {
     "actions/github-script": ("3a2844b7e9c422d3c10d287c895573f7108da1b3", "v9.0.0"),
     "astral-sh/setup-uv": ("36300bab3f61b84e19f32b6bd26b7897f3c7e951", "v10.4.2"),
     "azure/login": ("a641126d1b8aa4d1fa005f4f92df94a3a4c4c906", "v3.1.0"),
+    # The optional GitHub Pages publication of the documentation site (docs.yml).
+    "actions/upload-pages-artifact": ("fc324d3547104276b827a68afc52ff2a11cc49c9", "v5.0.0"),
+    "actions/deploy-pages": ("368f82528645a54fb793d4d04e342629a3f51346", "v5.0.1"),
 }
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s+(\S+?)@(\S+)(?:\s+#\s*(\S+))?\s*$")
 # Self-hosted runners per trust level: the dev identities serve pull request plans and runs from any
@@ -131,6 +134,7 @@ TOOLS_OF_SCRIPT = {
     "bundle-validate.sh": {"databricks"},
     "bundle-deploy.sh": {"databricks"},
     "bundle-deploy-each.sh": {"databricks"},
+    "bundle-bind.sh": {"databricks"},
     "test.sh bundles": {"databricks"},
     "test.sh integration": {"databricks"},
     "tf-plan.sh": {"terraform"},
@@ -141,6 +145,10 @@ TOOLS_OF_SCRIPT = {
 # environment:infra-<env>; the run SP has none (it only runs jobs).
 BUNDLE_ENVIRONMENTS = {"dev", "test", "prod"}
 TERRAFORM_ENVIRONMENTS = {"infra-dev", "infra-test", "infra-prod"}
+# GitHub's environment for Pages deployments (docs.yml publish): no Azure identity trusts it.
+PAGES_ENVIRONMENT = "github-pages"
+# docs.yml publishes from main only, and only when the repository variable enables it.
+PUBLISH_DOCS = "github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCS_PUBLISH == 'true'"
 VERSION_INPUTS = {"version", "terraform_version", "tflint_version", "java-version", "python-version"}
 SAME_REPOSITORY = "github.event.pull_request.head.repo.full_name == github.repository"
 NOT_A_PULL_REQUEST = ("github.event_name == 'push'", "github.event_name != 'pull_request'")
@@ -325,7 +333,10 @@ def test_cloud_identities_only_in_jobs_bound_to_an_environment():
             assert _environment(job), f"{name}:{job_id}: an identity token needs an environment (its approval)"
             assert permissions.get("id-token") == "write", f"{name}:{job_id}"
         writes = {k for k, v in permissions.items() if v == "write"} - {"id-token"}
-        if writes:
+        if writes == {"pages"}:
+            # The Pages deployment of the documentation: its own environment, hosted, no Azure login.
+            assert _environment(job) == PAGES_ENVIRONMENT and _hosted(job) and not logs_in, f"{name}:{job_id}"
+        elif writes:
             # Only the pull request comment writes, on a hosted runner and without any cloud identity.
             assert writes == {"pull-requests"} and not _environment(job) and _hosted(job), f"{name}:{job_id}: {writes}"
 
@@ -336,7 +347,7 @@ def test_environments_match_the_federated_subjects():
     assert ':environment:${v.role == "terraform" ? "infra-${v.environment}" : v.environment}' in bootstrap
     for name, _workflow_doc, job_id, job in _jobs():
         environment = _environment(job)
-        if environment is None:
+        if environment is None or environment == PAGES_ENVIRONMENT:  # test_docs_publish_to_pages_...
             continue
         assert environment in BUNDLE_ENVIRONMENTS | TERRAFORM_ENVIRONMENTS, f"{name}:{job_id}: {environment}"
         for run in _runs(job):
@@ -345,7 +356,7 @@ def test_environments_match_the_federated_subjects():
                 env = terraform.group(1)
                 # Layer 15 (_global) runs as the prod Terraform SP (layer 00 global_state_environment).
                 assert environment == ("infra-prod" if env == "_global" else f"infra-{env}"), f"{name}:{job_id}"
-            deploy = re.search(r"ci/scripts/bundle-deploy\.sh \S+ (\S+)", run)
+            deploy = re.search(r"ci/scripts/bundle-(?:deploy|bind)\.sh \S+ (\S+)", run)
             if deploy:
                 assert environment == deploy.group(1), f"{name}:{job_id}"
             if "ci/scripts/test.sh integration" in run:
@@ -403,6 +414,24 @@ def test_cd_deploys_the_changed_bundles_tests_them_then_promotes():
 
 
 @github_option
+def test_binds_run_by_hand_from_main_in_the_environment_of_their_target():
+    """A bind writes the deployment state of the target's deploy SP (docs/how-to/adopt-existing-job.md):
+    started by hand, from main, after that environment's approval; never in dev (personal copies)."""
+    workflow = _workflow("bundle-bind.yml")
+    assert set(_triggers(workflow)) == {"workflow_dispatch"}
+    assert _triggers(workflow)["workflow_dispatch"]["inputs"]["target"]["options"] == ["prod", "test"]
+    jobs = workflow["jobs"]
+    assert sorted(_environment(job) for job in jobs.values()) == ["prod", "test"]
+    for job_id, job in jobs.items():
+        env = _environment(job)
+        # No branch in the condition: a skipped job ends green with nothing bound. bundle-bind.sh
+        # fails outside main (test_bind_fails_loudly_outside_main) and the environment allows main only.
+        assert " ".join(job["if"].split()) == f"inputs.target == '{env}'", job_id
+        (bind,) = [run for run in _runs(job) if "ci/scripts/bundle-bind.sh" in run]
+        assert bind == f'bash ci/scripts/bundle-bind.sh "$BUNDLE" {env} "$KEY" "$RESOURCE_ID"', job_id
+
+
+@github_option
 def test_terraform_applies_dev_then_test_then_prod_then_global():
     jobs = _workflow("terraform.yml")["jobs"]
     chain = ["dev", "plan-test", "test", "plan-prod", "prod", "plan-global", "global"]
@@ -421,6 +450,38 @@ def test_terraform_applies_only_a_plan_with_changes():
         (step,) = [s for s in jobs[plan]["steps"] if s.get("id") == "plan"]
         assert step["run"].startswith("bash ci/scripts/tf-plan.sh "), plan
         assert f"needs.{plan}.outputs.changes == 'true'" in " ".join(jobs[apply]["if"].split()), apply
+
+
+@github_option
+def test_docs_build_strictly_on_every_pull_request_and_push_to_main():
+    workflow = _workflow("docs.yml")
+    triggers = _triggers(workflow)
+    assert triggers["pull_request"] == {"branches": ["main"]}
+    assert triggers["push"] == {"branches": ["main"]}
+    build = workflow["jobs"]["build"]
+    assert _hosted(build) and "permissions" not in build and _environment(build) is None
+    (step,) = [s for s in build["steps"] if "run" in s and "ci/scripts/docs.sh" in s["run"]]
+    assert step["run"] == "bash ci/scripts/docs.sh"
+    assert step["env"] == {"SITE_DIR": "${{ runner.temp }}/site"}
+
+
+@github_option
+def test_docs_publish_to_pages_only_from_main_and_only_when_enabled():
+    jobs = _workflow("docs.yml")["jobs"]
+    uploads = [s for s in jobs["build"]["steps"] if s.get("uses", "").startswith("actions/upload-pages-artifact@")]
+    assert [s["if"] for s in uploads] == [PUBLISH_DOCS]
+    assert uploads[0]["with"] == {"path": "${{ runner.temp }}/site"}
+    publish = jobs["publish"]
+    assert publish["needs"] == "build"
+    assert publish["if"] == PUBLISH_DOCS
+    assert publish["permissions"] == {"pages": "write", "id-token": "write"}
+    assert _environment(publish) == PAGES_ENVIRONMENT and _hosted(publish)
+    assert [s["uses"].split("@")[0] for s in publish["steps"]] == ["actions/deploy-pages"]
+    # One Pages deployment at a time, never cancelled half-way (GitHub's Pages starter workflow).
+    assert publish["concurrency"] == {"group": "docs-pages", "cancel-in-progress": False}
+    for name, _workflow_doc, job_id, job in _jobs():
+        if _environment(job) == PAGES_ENVIRONMENT:
+            assert (name, job_id) == ("docs.yml", "publish"), "only the Pages deployment uses github-pages"
 
 
 @github_option
@@ -446,7 +507,7 @@ def test_codeowners_guard_ci_and_infrastructure():
 # --- Azure Pipelines -------------------------------------------------------------------------------
 
 AZURE = REPO_ROOT / ".azuredevops"
-AZURE_PIPELINES = ("ci.yml", "cd-bundles.yml", "terraform.yml")
+AZURE_PIPELINES = ("ci.yml", "cd-bundles.yml", "terraform.yml", "bundle-bind.yml")
 AZURE_TEMPLATES = (
     "job-bundle-deploy.yml",
     "job-changes.yml",
@@ -483,6 +544,7 @@ CLOUD_POOLS = {
     "templates/job-tf-apply.yml": _pool_by("identity"),
     "templates/job-bundle-deploy.yml": _pool_by("environment"),
     "templates/job-integration.yml": RELEASE_POOL,
+    "pipelines/bundle-bind.yml": RELEASE_POOL,  # test and prod only
 }
 NOT_A_FORK = "ne(variables['System.PullRequest.IsFork'], 'True')"
 NOT_A_PULL_REQUEST_ADO = "ne(variables['Build.Reason'], 'PullRequest')"
@@ -806,6 +868,31 @@ def test_azure_deployments_run_one_at_a_time():
 
 
 @azure_option
+def test_azure_binds_run_by_hand_from_main_in_the_environment_of_their_target():
+    pipeline = _azure("pipelines/bundle-bind.yml")
+    assert pipeline["trigger"] == "none" and pipeline["pr"] == "none"
+    target = next(p for p in pipeline["parameters"] if p["name"] == "target")
+    assert target["values"] == ["prod", "test"]
+    ((job, deployment),) = list(_jobs_of(pipeline))
+    assert deployment and job["environment"] == "${{ parameters.target }}"
+    assert "condition" not in job, "a skipped job ends green; bundle-bind.sh fails outside main instead"
+    (step,) = [s for s in _mappings(job, "task") if s["task"] == "AzureCLI@2"]
+    assert step["inputs"]["inlineScript"] == 'bash ci/scripts/bundle-bind.sh "$BUNDLE" "$TARGET" "$KEY" "$RESOURCE_ID"'
+    assert step["env"]["TARGET"] == "${{ parameters.target }}"
+
+
+@azure_option
+def test_azure_builds_the_docs_strictly_on_a_hosted_agent():
+    """Publishing is not automated on Azure DevOps (ci/README.md "Documentation site")."""
+    jobs = {job["job"]: job for job in _items(_azure("pipelines/ci.yml")["jobs"]) if "job" in job}
+    docs = jobs["docs"]
+    assert docs["pool"] == HOSTED_POOL
+    assert [s["bash"] for s in docs["steps"] if "bash" in s] == ["bash ci/scripts/docs.sh"]
+    (tools,) = [s for s in docs["steps"] if str(s.get("template", "")).endswith("/steps-tools.yml")]
+    assert tools.get("parameters", {}).get("tools", ["uv"]) == ["uv"]
+
+
+@azure_option
 def test_azure_settings_to_fill_in():
     variables = _azure("templates/variables.yml")["variables"]
     assert variables == {
@@ -817,7 +904,18 @@ def test_azure_settings_to_fill_in():
 
 # --- developer tooling -----------------------------------------------------------------------------
 
-DEVELOPER_RECIPES = {"setup", "lint", "test", "validate", "deploy", "new-product", "tf-plan", "integration"}
+DEVELOPER_RECIPES = {
+    "setup",
+    "lint",
+    "test",
+    "validate",
+    "deploy",
+    "new-product",
+    "tf-plan",
+    "integration",
+    "docs",
+    "docs-serve",
+}
 PRE_COMMIT_HOOKS = {
     "ruff",
     "ruff-format",

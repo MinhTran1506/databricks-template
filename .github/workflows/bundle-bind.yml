@@ -1,0 +1,115 @@
+# Bind one resource of a bundle to an existing job or pipeline in test or prod, or release it, as
+# that environment's deploy SP (docs/how-to/adopt-existing-job.md). The binding is recorded in the
+# deploy SP's deployment state (root_path under its home folder), where cd-bundles deploys from; a
+# bind run with a personal profile lands in the person's folder, and the next CI deployment would
+# create a second job.
+#
+# Started by hand from main, after the pull request with the generated YAML is merged and while
+# cd-bundles waits for the prod approval: approve that deployment once the plan this run prints
+# lists `update` (or nothing) for the key. Main only: the prod target refuses other branches
+# (git.branch), the release runners serve main only, and bundle-bind.sh fails from any other ref
+# (a job skipped by an `if` would end green with nothing bound; the environments' deployment
+# branch rule refuses it too). Same identities, runners and pinned tools as cd-bundles.yml.
+name: bundle-bind
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target whose deploy SP binds (prod waits for the prod environment's approval)
+        type: choice
+        options: [prod, test]
+        default: prod
+      bundle:
+        description: Bundle folder, for example bundles/sales/orders
+        type: string
+        required: true
+      key:
+        description: Resource key in the bundle (resources.jobs.<key> or resources.pipelines.<key>)
+        type: string
+        required: true
+      resource_id:
+        description: ID of the existing job or pipeline, or unbind to release the key
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# One bind per target at a time (the CLI's deployment lock refuses a second one anyway). Its own
+# group: a cd-bundles run waiting for the prod approval must not hold the bind back. GitHub keeps
+# one pending run per group: a third dispatch replaces the queued second, so start the next bind
+# after the previous one has finished.
+concurrency:
+  group: bundle-bind-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  bind-test:
+    if: inputs.target == 'test'
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: test
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABRICKS_AUTH_TYPE: azure-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      # bundle plan builds the bundle's artifacts (the dataplatform wheel) with uv
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/install-tools.sh databricks
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }} # environment variable: this environment's deploy SP
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true # deploy SPs have Databricks rights only
+      - run: bash ci/scripts/bundle-bind.sh "$BUNDLE" test "$KEY" "$RESOURCE_ID"
+        env:
+          BUNDLE: ${{ inputs.bundle }}
+          KEY: ${{ inputs.key }}
+          RESOURCE_ID: ${{ inputs.resource_id }}
+
+  bind-prod:
+    if: inputs.target == 'prod'
+    runs-on: ${{ fromJSON(vars.RELEASE_RUNNER_LABELS) }}
+    environment: prod
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABRICKS_AUTH_TYPE: azure-cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/install-tools.sh databricks
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: bash ci/scripts/bundle-bind.sh "$BUNDLE" prod "$KEY" "$RESOURCE_ID"
+        env:
+          BUNDLE: ${{ inputs.bundle }}
+          KEY: ${{ inputs.key }}
+          RESOURCE_ID: ${{ inputs.resource_id }}
