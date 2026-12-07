@@ -114,7 +114,7 @@ sql_warehouses = {
     cluster_size     = "2X-Small"
     max_num_clusters = 1
     auto_stop_mins   = 5
-    can_use          = ["grp-dbx-sales-analysts"]
+    can_use          = ["grp-dbx-data-engineers", "grp-dbx-sales-engineers", "grp-dbx-sales-analysts"]
   }
   "test-etl" = {
     cluster_size     = "Small"

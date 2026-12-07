@@ -6,7 +6,7 @@
 # Why ISOLATED + binding: a prod catalog can only be used from the prod workspace even if a user
 # holds grants on it (defense in depth against "query prod from dev").
 # Why grants here are authoritative (databricks_grants): drift from ad-hoc GRANTs is reverted on
-# the next apply. Product-owned objects below schema level (tables, views) are granted by bundles.
+# the next apply. Product-owned objects below schema level (tables, views) are granted by the product (a SQL task); bundle `grants:` cover bundle schemas and volumes.
 
 locals {
   catalog_name = coalesce(var.catalog_name, "${var.environment}_${var.domain}")

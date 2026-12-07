@@ -312,7 +312,7 @@ variable "manage_shared_objects" {
 }
 
 variable "system_table_readers" {
-  description = "Groups that may query system tables (applied only when manage_shared_objects = true)."
+  description = "Groups (names) or service principals (application IDs) that may query system tables. Applied only where manage_shared_objects = true, so list the other environments' identities too (test run SP, dev deploy SP, engineers developing in dev)."
   type        = list(string)
   default     = []
 }

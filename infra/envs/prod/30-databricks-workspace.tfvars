@@ -105,7 +105,7 @@ sql_warehouses = {
     cluster_size     = "X-Small"
     max_num_clusters = 2
     auto_stop_mins   = 5
-    can_use          = ["grp-dbx-sales-analysts"]
+    can_use          = ["grp-dbx-data-engineers", "grp-dbx-sales-engineers", "grp-dbx-sales-analysts"]
   }
   "prod-etl" = {
     cluster_size     = "Small"
@@ -126,7 +126,17 @@ workspace_settings = {
 # Metastore/account-wide objects are managed from prod only (exactly one environment).
 manage_shared_objects = true
 
-system_table_readers = ["grp-dbx-platform-admins"] # <<FILL_ME>> add FinOps / security groups
+# Identities that query system tables directly. The run SP of this environment is added
+# automatically. Grants are metastore-wide and made only here (manage_shared_objects), so list the
+# identities of the other environments too: the test run SP owns the test observability views, the
+# dev deploy SP deploys shared dev, and engineers developing platform-observability or the table
+# maintenance report in dev run them as themselves.
+system_table_readers = [
+  "grp-dbx-platform-admins", # <<FILL_ME>> add FinOps / security groups
+  "<<FILL_ME>>",             # test run SP (application ID)
+  "<<FILL_ME>>",             # dev deploy SP (application ID), for the shared dev deployment
+  "<<FILL_ME>>",             # group of the engineers who develop platform-observability in dev
+]
 
 # Governed tags: only these values can be assigned. ABAC policies and cost reports rely on them.
 governed_tags = {
@@ -136,7 +146,8 @@ governed_tags = {
   }
   domain = {
     description = "Owning data domain."
-    values      = ["platform", "sales"] # <<FILL_ME>> keep in sync with the domains maps
+    # Account-wide: every domain of every environment (dev and test also have `reference`).
+    values = ["platform", "reference", "sales"] # <<FILL_ME>> keep in sync with the domains maps
   }
 }
 

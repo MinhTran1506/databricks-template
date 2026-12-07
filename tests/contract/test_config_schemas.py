@@ -1,4 +1,5 @@
-"""Every YAML configuration under src/config matches its JSON schema (src/config/schemas).
+"""Every YAML configuration under src/config, and under a data product's `config/` folder
+(bundles/<domain>/<product>/config/{sources,quality}), matches its JSON schema (src/config/schemas).
 
 The pipelines load these files at graph-build time; a typo found here costs seconds, the same typo
 found by a failed pipeline update in test costs a deploy cycle.
@@ -13,12 +14,14 @@ import jsonschema
 import pytest
 import yaml
 
-CONFIG = Path(__file__).resolve().parents[2] / "src" / "config"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CONFIG = REPO_ROOT / "src" / "config"
 SCHEMAS = {"quality": "rule_set.schema.json", "sources": "source.schema.json"}
 
 
 def _files(folder: str) -> list[Path]:
-    return sorted((CONFIG / folder).glob("*.yml"))
+    # A product's own sources and rule sets use the same schemas as the shared ones.
+    return sorted([*(CONFIG / folder).glob("*.yml"), *REPO_ROOT.glob(f"bundles/*/*/config/{folder}/*.yml")])
 
 
 @pytest.mark.parametrize("schema_file", sorted(SCHEMAS.values()))

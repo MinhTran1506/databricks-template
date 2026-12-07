@@ -10,7 +10,7 @@ variable "schemas" {
 }
 
 variable "readers" {
-  description = "Groups allowed to query system tables (platform team, FinOps, security). They get USE CATALOG on system and USE SCHEMA + SELECT on billing and every enabled schema. Grants are additive (other grants on system tables are left alone)."
+  description = "Groups (names) or service principals (application IDs) allowed to query system tables (platform team, FinOps, security, the run SPs of other environments). They get USE CATALOG on system and USE SCHEMA + SELECT on billing and every enabled schema. Grants are additive (other grants on system tables are left alone)."
   type        = list(string)
   default     = []
 }

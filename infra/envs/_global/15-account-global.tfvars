@@ -8,5 +8,3 @@ databricks_account_id = "<<FILL_ME>>"
 #   westeurope = { name = "metastore-westeurope", owner = "grp-dbx-account-admins" }
 # }
 metastores = {}
-
-disable_legacy_features_for_new_workspaces = true

@@ -16,9 +16,3 @@ variable "metastores" {
   }))
   default = {}
 }
-
-variable "disable_legacy_features_for_new_workspaces" {
-  description = "Account setting: new workspaces start without DBFS root/mounts, Hive metastore, No-isolation clusters and old runtimes. Recommended."
-  type        = bool
-  default     = true
-}
