@@ -1,0 +1,82 @@
+# Git hooks (installed by `just setup`): the checks of ci/scripts/lint.sh and tf-check.sh on the
+# files of a commit, plus gitleaks for secrets. Local hooks run the versions locked in uv.lock
+# (`uv run --frozen`) or pinned in ci/versions.env (checkov through uvx; terraform and tflint from
+# PATH, installed by the devcontainer or install-tools.sh), so a hook and CI never disagree on a
+# version. CI runs the complete checks; `uv run pre-commit run --all-files` checks everything here.
+default_install_hook_types: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff
+        entry: uv run --frozen ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: sqlfluff
+        name: sqlfluff
+        entry: uv run --frozen sqlfluff lint
+        language: system
+        types: [sql]
+        files: ^(src|bundles|migration)/
+        exclude: ^src/dbt/
+      - id: sqlfluff-dbt
+        name: sqlfluff (dbt models)
+        # The jinja templater reads its settings only from the working directory's config (lint.sh).
+        entry: bash -c 'cd src/dbt && uv run --frozen sqlfluff lint .'
+        language: system
+        files: ^src/dbt/
+        pass_filenames: false
+      - id: yamllint
+        name: yamllint
+        entry: uv run --frozen yamllint --strict -c .yamllint.yml
+        language: system
+        types: [yaml]
+      - id: actionlint
+        name: actionlint
+        entry: uv run --frozen actionlint
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: shellcheck
+        name: shellcheck
+        entry: uv run --frozen shellcheck
+        language: system
+        types: [shell]
+      - id: azure-pipelines
+        name: azure pipelines schema
+        entry: uv run --frozen python ci/scripts/check_ado_pipelines.py
+        language: system
+        files: ^\.azuredevops/
+        pass_filenames: false
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: terraform fmt
+        language: system
+        files: (\.tf|\.tfvars|\.tftest\.hcl)$
+      - id: tflint
+        name: tflint
+        # --recursive enters each module: the config path must be absolute (as in tf-check.sh).
+        entry: >-
+          bash -c 'tflint --init --config "$PWD/.tflint.hcl" >/dev/null
+          && tflint --recursive --config "$PWD/.tflint.hcl"'
+        language: system
+        files: \.tf$
+        pass_filenames: false
+      - id: checkov
+        name: checkov
+        # CHECKOV_VERSION of ci/versions.env (tests/contract/test_ci.py keeps them equal).
+        entry: uvx --from checkov==3.4.14 checkov -d infra --config-file .checkov.yaml
+        language: system
+        files: ^infra/
+        pass_filenames: false
+
+  # Secrets in the staged changes (GITLEAKS_VERSION of ci/versions.env).
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
