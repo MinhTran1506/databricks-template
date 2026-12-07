@@ -15,8 +15,8 @@ import pytest
 
 REPORT = Path(__file__).resolve().parents[2] / "src" / "jobs" / "sql" / "optimize_report.sql"
 HISTORY = "system.storage.predictive_optimization_operations_history"
-TABLES = "IDENTIFIER(:catalog || '.information_schema.tables')"
-TARGET = "CREATE OR REPLACE TABLE IDENTIFIER(:catalog || '.' || :ops_schema || '.table_maintenance_report')"
+TABLES = "IDENTIFIER(:catalog).information_schema.tables"
+TARGET = "CREATE OR REPLACE TABLE IDENTIFIER(:catalog).IDENTIFIER(:ops_schema).table_maintenance_report"
 _OPERATION_IDS = itertools.count(1)
 
 

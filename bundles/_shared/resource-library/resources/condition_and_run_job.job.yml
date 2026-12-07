@@ -8,6 +8,7 @@ resources:
       parameters:
         - name: full_refresh
           default: "false"
+      performance_target: ${var.performance_target}
       email_notifications:
         on_failure: ${var.notification_emails}
       tasks:

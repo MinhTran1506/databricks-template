@@ -2,8 +2,9 @@
 # Unity Catalog service credential (no connection string), bronze events, 5-minute windows in silver.
 #
 # Triggered: each update reads what the Event Hub received since the last one, then stops (cost).
-# For latency in seconds set `continuous: true` (always-on compute; resource-library
-# continuous_pipeline.job.yml); the code does not change.
+# For latency in seconds, run this pipeline from a continuous job (always-on compute;
+# resource-library continuous_pipeline.job.yml) and keep it triggered: the job allows standard mode,
+# restarts and notifications; the code does not change.
 resources:
   pipelines:
     reference_s04_streaming:

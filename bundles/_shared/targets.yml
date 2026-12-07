@@ -4,8 +4,9 @@
 #   terraform -chdir=infra/layers/30-databricks-workspace output bundle_settings
 # Hosts are written as literal URLs (the CLI must parse them); replace the example hosts.
 
-# Mandatory tags on every job and pipeline (and their serverless usage records in
-# system.billing.usage). ci/scripts/check_bundle_conformance.py fails a bundle without them.
+# Mandatory tags on every job and pipeline. ci/scripts/check_bundle_conformance.py fails a bundle
+# without them. Serverless usage records carry the usage policy's tags, not these: the cost views
+# of platform-observability attribute serverless usage through the job's or pipeline's tags.
 presets:
   tags:
     cost_center: ${var.cost_center}

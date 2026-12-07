@@ -85,6 +85,17 @@ def test_05_replaces_the_day_and_logs_the_load(warehouse, schema):
     ]
 
 
+def test_05_an_empty_load_date_loads_yesterday(warehouse, schema, run_example):
+    """A scheduled run passes no date (docs/how-to/migrate-synapse-procedure.md): the day before today."""
+    run_example("05_stored_procedure", load_date="")
+    (latest,) = warehouse.query(
+        "SELECT load_date = date_sub(current_date(), 1) AS yesterday FROM load_log "
+        "WHERE status = 'succeeded' ORDER BY logged_at DESC LIMIT 1",
+        schema=schema,
+    )
+    assert latest["yesterday"] is True
+
+
 def test_05_a_rejected_load_date_fails_and_is_logged_as_failed(warehouse, schema, run_example):
     count = "SELECT count(*) AS n FROM load_log WHERE status = 'failed' AND load_date IS NULL"
     before = warehouse.query(count, schema=schema)[0]["n"]

@@ -1,11 +1,13 @@
 -- 05 Stored procedure -> SQL script (BEGIN ... END) run by a SQL file task.
 --
 -- Run as a SQL file task with parameters catalog, schema and load_date (yyyy-MM-dd), a job parameter
--- (the backfill pattern, reference scenario s09, runs such a task once per day of a range).
+-- (the backfill pattern, reference scenario s09, runs such a task once per day of a range). An empty
+-- load_date is the day before today, so a scheduled run needs no date; today or later is refused.
 -- Loads one day of fact_sales_daily (the table of example 01) and writes a row to load_log either way.
 --
 -- What changes:
--- - The procedure's parameter becomes a parameter marker, checked and typed once (try_cast).
+-- - The procedure's parameter becomes a parameter marker, checked and typed once (try_cast); an
+--   empty value falls back to yesterday, because the job passes one on every scheduled run.
 -- - THROW 50001, '...' -> SIGNAL SQLSTATE '22023' (literal message; for a computed message see
 --   example 07, SIGNAL USER_RAISED_EXCEPTION SET MESSAGE_ARGUMENTS).
 -- - BEGIN TRY / BEGIN CATCH -> DECLARE EXIT HANDLER FOR SQLEXCEPTION: GET DIAGNOSTICS reads the
@@ -49,7 +51,8 @@ COMMENT 'One row per run of a converted load procedure (Synapse migration exampl
 -- WHERE as a WHERE clause that should start a line.
 -- noqa: disable=LT01,LT02,LT14,RF03
 BEGIN
-    DECLARE load_date DATE DEFAULT try_cast(:load_date AS DATE);
+    DECLARE load_date DATE DEFAULT
+        CASE WHEN trim(:load_date) = '' THEN date_sub(current_date(), 1) ELSE try_cast(:load_date AS DATE) END;
     DECLARE row_count BIGINT;
     DECLARE error_message STRING;
 

@@ -7,7 +7,7 @@
 -- redacts it for everyone except account admins and the databricks_pii_access group anyway).
 -- system.compute.warehouses is a slowly changing dimension: take the latest row per warehouse.
 
-CREATE OR REPLACE VIEW IDENTIFIER(:catalog || '.' || :schema || '.v_warehouse_query_stats')
+CREATE OR REPLACE VIEW IDENTIFIER(:catalog).IDENTIFIER(:schema).v_warehouse_query_stats
 COMMENT 'Daily SQL warehouse load in the last 90 days: queries, failures, latency percentiles, queueing, bytes read. Source: system.query.history, system.compute.warehouses.'
 AS
 WITH warehouses AS (

@@ -12,6 +12,9 @@ resources:
           # Batch bursts of files into one run.
           min_time_between_triggers_seconds: 300
           wait_after_last_change_seconds: 120
+      # File arrival starts runs to process new data promptly: Databricks suggests
+      # PERFORMANCE_OPTIMIZED for such jobs. The shared default is STANDARD (cost); choose per job.
+      performance_target: ${var.performance_target}
       email_notifications:
         on_failure: ${var.notification_emails}
       tasks:

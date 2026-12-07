@@ -1,5 +1,6 @@
 # Continuous (always-on) streaming: wrap the pipeline in a continuous job. The pipeline-level
-# `continuous` flag is deprecated; the job adds restarts, performance mode and notifications.
+# `continuous` flag is discouraged for new pipelines (not removed); the job adds restarts,
+# performance mode and notifications.
 # The job's pause status follows the target presets (paused in dev and test).
 resources:
   jobs:

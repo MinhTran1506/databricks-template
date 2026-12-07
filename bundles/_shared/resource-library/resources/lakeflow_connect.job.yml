@@ -8,6 +8,7 @@ resources:
       schedule:
         quartz_cron_expression: "0 0/30 * * * ?"
         timezone_id: ${var.timezone}
+      performance_target: ${var.performance_target}
       email_notifications:
         on_failure: ${var.notification_emails}
       tasks:

@@ -6,7 +6,7 @@
 -- their result_state stays NULL while they run.
 -- system.lakeflow.pipelines is a slowly changing dimension: take the latest row per pipeline.
 
-CREATE OR REPLACE VIEW IDENTIFIER(:catalog || '.' || :schema || '.v_pipeline_updates')
+CREATE OR REPLACE VIEW IDENTIFIER(:catalog).IDENTIFIER(:schema).v_pipeline_updates
 COMMENT 'One row per pipeline update in the last 90 days: outcome, duration, pipeline name, type and tags. Source: system.lakeflow.'
 AS
 WITH pipelines AS (

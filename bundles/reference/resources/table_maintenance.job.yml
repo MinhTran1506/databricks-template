@@ -5,8 +5,8 @@
 #
 # A separate daily job, not a step of reference_e2e: operation records arrive up to about 12 hours
 # after the operation, so a report right after the pipelines run would show nothing new.
-# Reads system.storage, granted to the run SP by Terraform layer 30 (module system_schemas). A dev
-# deploy runs as the developer, who needs the same grant (layer 30 variable system_table_readers).
+# Reads system.storage: layer 30 of the managing environment (prod) grants it to the identities in
+# system_table_readers (the run SP of that environment, the test run SP, engineers for dev deploys).
 resources:
   jobs:
     reference_table_maintenance:

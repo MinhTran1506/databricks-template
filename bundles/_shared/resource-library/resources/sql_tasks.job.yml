@@ -29,7 +29,7 @@ resources:
             dashboard_id: ${resources.dashboards.example_dashboard.id}
             warehouse_id: ${var.warehouse_id}
 
-        # [PUBLIC PREVIEW] alert task (SQL alerts v2): evaluates the alert as part of the job.
+        # Alert task (SQL alerts v2): evaluates the alert as part of the job.
         - task_key: check_alert
           depends_on:
             - task_key: aggregate

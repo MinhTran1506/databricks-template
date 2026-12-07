@@ -44,6 +44,9 @@ resources:
       queue:
         enabled: true
       timeout_seconds: 7200
+      # Serverless mode of the pipeline task: STANDARD by default (shared variable). Override it
+      # per target with PERFORMANCE_OPTIMIZED when startup time matters more than cost.
+      performance_target: ${var.performance_target}
       health:
         rules:
           - metric: RUN_DURATION_SECONDS

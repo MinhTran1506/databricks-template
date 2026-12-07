@@ -1,6 +1,6 @@
 # Creates (or replaces) the observability views. Views hold no data, so a run costs seconds of
-# warehouse time. It runs daily so a dropped or edited view repairs itself, and CI runs it after
-# every deploy (`databricks bundle run observability_views`).
+# warehouse time. It runs daily so a dropped or edited view repairs itself; nothing runs it after a
+# deploy, so run it once after changing a view (`databricks bundle run observability_views`).
 #
 # One task per view: a broken view fails alone and the others are still refreshed.
 resources:

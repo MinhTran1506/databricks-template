@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import functions as F
 
 from dataplatform.common.audit import add_audit_columns
 from dataplatform.common.logging import get_logger, log_event
@@ -44,6 +45,7 @@ class DeltaWatermarkStore:
     comment: str = "High marks of incremental JDBC extracts (dataplatform.ingestion.jdbc)"
 
     def _ensure(self) -> None:
+        # A COMMENT clause takes a string literal, not a parameter: the code's own constant, escaped.
         self.spark.sql(
             f"CREATE TABLE IF NOT EXISTS {self.table} "
             "(source_key STRING NOT NULL, high_mark STRING NOT NULL, updated_at TIMESTAMP NOT NULL) "
@@ -52,18 +54,20 @@ class DeltaWatermarkStore:
 
     def get(self, source_key: str) -> str | None:
         self._ensure()
-        rows = self.spark.table(self.table).where(f"source_key = '{_text(source_key)}'").collect()
+        rows = self.spark.table(self.table).where(F.col("source_key") == F.lit(source_key)).collect()
         return rows[0]["high_mark"] if rows else None
 
     def set(self, source_key: str, high: str) -> None:
         self._ensure()
+        # Values as named parameters (`args`), never formatted into the statement.
         self.spark.sql(
             f"MERGE INTO {self.table} AS t "
-            f"USING (SELECT '{_text(source_key)}' AS source_key, '{_text(high)}' AS high_mark) AS s "
+            "USING (SELECT :source_key AS source_key, :high_mark AS high_mark) AS s "
             "ON t.source_key = s.source_key "
             "WHEN MATCHED THEN UPDATE SET high_mark = s.high_mark, updated_at = current_timestamp() "
             "WHEN NOT MATCHED THEN INSERT (source_key, high_mark, updated_at) "
-            "VALUES (s.source_key, s.high_mark, current_timestamp())"
+            "VALUES (s.source_key, s.high_mark, current_timestamp())",
+            args={"source_key": source_key, "high_mark": high},
         )
 
 
@@ -81,7 +85,7 @@ class MemoryWatermarkStore:
 
 
 def _text(value: str) -> str:
-    """Escape a value placed inside a single-quoted SQL string (keys and marks are ours, but be safe)."""
+    """Escape text placed inside a single-quoted SQL literal where no parameter is allowed (COMMENT)."""
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
