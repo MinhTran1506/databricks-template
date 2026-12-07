@@ -1,0 +1,150 @@
+# Checks of every pull request and of every commit on main (design 8.4 "PR"): lint, the unit,
+# contract and data-quality tests, the Delta tests, `bundle validate --strict` of every bundle for
+# every target (against the in-process fake workspace) and, when Terraform files changed, the
+# offline Terraform checks.
+#
+# Offline only: GitHub-hosted runners, no cloud identity, no secrets, read-only token, so the same
+# checks run safely for pull requests from forks. Every step calls ci/scripts (ci/README.md); tool
+# versions come from ci/versions.env (export-versions.sh). The Terraform plan of a pull request runs
+# in terraform.yml, the deployments in cd-bundles.yml.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request supersedes its running checks; every commit on main is checked.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    # What the change touches (bundles, Terraform layers): in the log, and whether the Terraform
+    # checks run. Pull requests: since the merge base with main; main: since the previous push.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      terraform: ${{ steps.changes.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the merge base with the base branch
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - id: changes
+        # --only-group ci: PyYAML for ci/bundle-paths.yml, not the whole dev environment.
+        run: uv run --frozen --only-group ci bash ci/scripts/changes.sh --base "$BASE"
+        env:
+          BASE: >-
+            ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref)
+            || github.event.before }}
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/lint.sh
+
+  tests:
+    # Unit, contract and data-quality tests on local Spark (Java).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - run: bash ci/scripts/test.sh unit
+
+  delta:
+    # MERGE and write tests on local Delta Lake (REQUIRE_DELTA=1: a missing delta-spark fails).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - run: bash ci/scripts/test.sh delta
+
+  bundles:
+    # bundle validate --strict for every bundle and target against the fake workspace, plus the
+    # conformance check (REQUIRE_DATABRICKS_CLI=1: a missing CLI fails).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/install-tools.sh databricks
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      - run: bash ci/scripts/test.sh bundles
+
+  terraform-checks:
+    # fmt, validate, the mocked-provider tests, tflint and checkov: offline, no state.
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - run: bash ci/scripts/install-tools.sh terraform tflint
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/tools # checksums pinned in ci/tool-checksums.txt
+      # checkov runs pinned through uvx
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/tf-check.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # tflint --init downloads rulesets from GitHub releases

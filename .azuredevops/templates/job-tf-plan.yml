@@ -1,0 +1,50 @@
+# Plan the changed Terraform layers of one environment (tf-plan.sh) as its Terraform SP (service
+# connection sc-<prefix>-tf-<identity>). A regular job without approval: the apply job after it
+# waits for the infra-<identity> environment's approval, and the reviewers read this plan in the
+# run's summary (Extensions tab) before approving. The connection's branch control check keeps
+# test and prod to main (ci/README.md).
+parameters:
+  - name: env
+    displayName: Terraform environment (infra/envs/<env>)
+    type: string
+    values: [dev, test, prod, _global]
+  - name: identity
+    displayName: Whose Terraform SP (the environment's; prod for _global, layer 00)
+    type: string
+    values: [dev, test, prod]
+
+jobs:
+  - job: plan
+    displayName: Plan ${{ parameters.env }}
+    # The dev identity's jobs (pull request plans included) never share agents with test and prod.
+    pool:
+      ${{ if eq(parameters.identity, 'dev') }}:
+        name: ${{ variables.DEV_POOL }}
+      ${{ else }}:
+        name: ${{ variables.RELEASE_POOL }}
+    workspace:
+      clean: all # nothing an earlier job left in the workspace (a git hook, a file) carries over
+    timeoutInMinutes: 60
+    variables:
+      # --base=<ref> or --all (changes.sh output `range`).
+      RANGE: $[ stageDependencies.changes.changes.outputs['changes.range'] ]
+      DATABRICKS_AUTH_TYPE: azure-cli # the Databricks provider uses the task's Azure CLI session
+    steps:
+      - template: steps-tools.yml
+        parameters:
+          tools: [terraform]
+          fetchDepth: 0 # the commit the range starts from
+      - task: AzureCLI@2
+        name: plan # its output `changes` gates the apply (dependencies.<stage>.outputs['plan.plan.changes'])
+        displayName: Plan ${{ parameters.env }}
+        inputs:
+          azureSubscription: sc-${{ variables.SERVICE_CONNECTION_PREFIX }}-tf-${{ parameters.identity }}
+          scriptType: bash
+          scriptLocation: inlineScript
+          inlineScript: bash ci/scripts/tf-plan.sh "$TF_ENV" "$RANGE"
+        env:
+          TF_ENV: ${{ parameters.env }}
+          # azurerm (provider and backend) requests OIDC tokens for the task's service connection
+          # whenever it needs one (lib.sh tf_identity), so a long run outlives one token.
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)

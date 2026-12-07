@@ -1,0 +1,213 @@
+# Terraform (design 8.4 "Terraform"): a pull request plans its changed dev layers (plan in the run's
+# summary); main applies the changed layers dev -> test -> prod, then the account-global layer. The
+# Azure DevOps counterpart of .github/workflows/terraform.yml.
+#
+# Identities: the Terraform SP of each environment through its service connection sc-<prefix>-tf-<env>
+# (workload identity federation, layer 00); layer 15 (_global) runs as the prod Terraform SP. Inside
+# the AzureCLI@2 task Terraform authenticates with OIDC tokens for that connection (lib.sh
+# tf_identity), the Databricks provider through the task's Azure CLI session. State storage and
+# workspaces are private: cloud jobs run on self-hosted agents, DEV_POOL for the dev identity (pull
+# request plans included) and RELEASE_POOL for test, prod and global (templates/variables.yml).
+#
+# Approvals: test and prod are planned without approval (the service connections' branch control
+# check keeps them to main), then each apply waits for its environment's approval (infra-test,
+# infra-prod) with that plan in the run's summary. The apply plans again layer by layer before
+# applying (layers read the outputs of the layers before them). Unlike GitHub, where the identity
+# comes with the environment, one approval per environment is enough. An approval that times out
+# skips its stage: the later environments are not planned, and the last stage fails the run so that
+# the next run of main applies the changes again (ci/scripts/report-incomplete.sh).
+trigger:
+  batch: true # one run of main at a time; the next covers what was merged meanwhile
+  branches:
+    include: [main]
+pr:
+  branches:
+    include: [main] # Azure Repos: build validation of main's branch policy instead (ci/README.md)
+
+parameters:
+  - name: all
+    displayName: Plan and apply every layer (drift correction) instead of the changed ones
+    type: boolean
+    default: false
+
+variables:
+  - template: ../templates/variables.yml
+
+stages:
+  - stage: changes
+    displayName: Changes
+    jobs:
+      - template: ../templates/job-changes.yml
+        parameters:
+          ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+            selection: --base=origin/$(System.PullRequest.TargetBranchName)
+          ${{ elseif parameters.all }}:
+            selection: --all
+          ${{ else }}:
+            selection: --since-last-success
+
+  # Pull requests from this repository only: a fork must never reach a self-hosted agent or the dev
+  # Terraform identity.
+  - stage: plan_pr
+    displayName: Plan dev (pull request)
+    dependsOn: changes
+    condition: >-
+      and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'),
+      ne(variables['System.PullRequest.IsFork'], 'True'),
+      contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"dev"'))
+    jobs:
+      - template: ../templates/job-tf-plan.yml
+        parameters:
+          env: dev
+          identity: dev
+
+  # infra-dev has no reviewers: dev applies right away.
+  - stage: dev
+    displayName: Apply dev
+    dependsOn: changes
+    condition: >-
+      and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"dev"'))
+    jobs:
+      - template: ../templates/job-tf-apply.yml
+        parameters:
+          env: dev
+          identity: dev
+
+  # Each later stage depends on every stage before it, so a failure anywhere stops the chain while
+  # an environment without changes (skipped) does not. An approval that times out skips its stage
+  # instead of failing it: each plan therefore also needs every earlier environment with changes to
+  # have applied (Succeeded) or to have had nothing to apply (its plan's `changes` output is false),
+  # or the next environment would be planned and applied as if it had. An apply runs only when its
+  # plan has changes: nobody is asked to approve an apply of nothing.
+  - stage: plan_test
+    displayName: Plan test
+    dependsOn: [changes, dev]
+    condition: >-
+      and(not(failed()), not(canceled()), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"test"'),
+      or(not(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"dev"')),
+      eq(dependencies.dev.result, 'Succeeded')))
+    jobs:
+      - template: ../templates/job-tf-plan.yml
+        parameters:
+          env: test
+          identity: test
+
+  - stage: test
+    displayName: Apply test
+    dependsOn: [changes, dev, plan_test]
+    condition: >-
+      and(not(failed()), not(canceled()), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      eq(dependencies.plan_test.result, 'Succeeded'),
+      eq(dependencies.plan_test.outputs['plan.plan.changes'], 'true'))
+    jobs:
+      - template: ../templates/job-tf-apply.yml
+        parameters:
+          env: test
+          identity: test
+
+  - stage: plan_prod
+    displayName: Plan prod
+    dependsOn: [changes, dev, plan_test, test]
+    condition: >-
+      and(not(failed()), not(canceled()), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"prod"'),
+      or(not(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"dev"')),
+      eq(dependencies.dev.result, 'Succeeded')),
+      or(not(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"test"')),
+      eq(dependencies.test.result, 'Succeeded'),
+      eq(dependencies.plan_test.outputs['plan.plan.changes'], 'false')))
+    jobs:
+      - template: ../templates/job-tf-plan.yml
+        parameters:
+          env: prod
+          identity: prod
+
+  - stage: prod
+    displayName: Apply prod
+    dependsOn: [changes, dev, plan_test, test, plan_prod]
+    condition: >-
+      and(not(failed()), not(canceled()), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      eq(dependencies.plan_prod.result, 'Succeeded'),
+      eq(dependencies.plan_prod.outputs['plan.plan.changes'], 'true'))
+    jobs:
+      - template: ../templates/job-tf-apply.yml
+        parameters:
+          env: prod
+          identity: prod
+
+  # Layer 15 (account-wide objects): last, as the prod Terraform SP (layer 00 global_state_environment).
+  - stage: plan_global
+    displayName: Plan account-global
+    dependsOn: [changes, dev, plan_test, test, plan_prod, prod]
+    condition: >-
+      and(not(failed()), not(canceled()), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"_global"'),
+      or(not(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"dev"')),
+      eq(dependencies.dev.result, 'Succeeded')),
+      or(not(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"test"')),
+      eq(dependencies.test.result, 'Succeeded'),
+      eq(dependencies.plan_test.outputs['plan.plan.changes'], 'false')),
+      or(not(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"prod"')),
+      eq(dependencies.prod.result, 'Succeeded'),
+      eq(dependencies.plan_prod.outputs['plan.plan.changes'], 'false')))
+    jobs:
+      - template: ../templates/job-tf-plan.yml
+        parameters:
+          env: _global
+          identity: prod
+
+  - stage: global
+    displayName: Apply account-global
+    dependsOn: [changes, dev, plan_test, test, plan_prod, prod, plan_global]
+    condition: >-
+      and(not(failed()), not(canceled()), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      eq(dependencies.plan_global.result, 'Succeeded'),
+      eq(dependencies.plan_global.outputs['plan.plan.changes'], 'true'))
+    jobs:
+      - template: ../templates/job-tf-apply.yml
+        parameters:
+          env: _global
+          identity: prod
+
+  # A run of main that skipped an apply it needed (approval timed out) would otherwise end as
+  # Succeeded, and the next run's change detection (--since-last-success) would start after changes
+  # that were never applied. This stage fails such a run; a failed stage fails it anyway. A plan
+  # without changes leaves nothing to apply.
+  - stage: incomplete
+    displayName: Check every changed environment applied
+    dependsOn: [changes, plan_pr, dev, plan_test, test, plan_prod, prod, plan_global, global]
+    condition: >-
+      and(not(failed()), not(canceled()), ne(variables['Build.Reason'], 'PullRequest'),
+      eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+      or(and(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"dev"'),
+      ne(dependencies.dev.result, 'Succeeded')),
+      and(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"test"'),
+      ne(dependencies.test.result, 'Succeeded'),
+      ne(dependencies.plan_test.outputs['plan.plan.changes'], 'false')),
+      and(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"prod"'),
+      ne(dependencies.prod.result, 'Succeeded'),
+      ne(dependencies.plan_prod.outputs['plan.plan.changes'], 'false')),
+      and(contains(dependencies.changes.outputs['changes.changes.layer_envs'], '"_global"'),
+      ne(dependencies.global.result, 'Succeeded'),
+      ne(dependencies.plan_global.outputs['plan.plan.changes'], 'false'))))
+    jobs:
+      - job: incomplete
+        displayName: Fail the run
+        pool:
+          vmImage: ubuntu-latest
+        timeoutInMinutes: 10
+        steps:
+          - template: ../templates/steps-tools.yml
+            parameters:
+              tools: [] # the script only needs the checkout
+          - bash: bash ci/scripts/report-incomplete.sh
+            displayName: Report the skipped environments

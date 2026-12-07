@@ -1,0 +1,14 @@
+# Settings of the three pipelines (`variables: - template: ../templates/variables.yml`). The job
+# templates read them as ${{ variables.<name> }}: pool and service connection names are resolved
+# when a run is queued (Azure DevOps authorizes them then), so they cannot be runtime variables.
+variables:
+  # Agent pools of the self-hosted agents in the VNet, for the jobs that reach the private
+  # workspaces and the Terraform state (ci/README.md "Runners"); offline jobs run on
+  # Microsoft-hosted agents. One pool per trust level, never shared: DEV_POOL runs the dev identities
+  # (pull request plans, the shared dev run from any branch), RELEASE_POOL test, prod and global
+  # (main only; Branch control check on the pool).
+  DEV_POOL: <<FILL_ME>>
+  RELEASE_POOL: <<FILL_ME>>
+  # The naming prefix of common.tfvars: service connections are sc-<prefix>-tf-<env> (Terraform SP)
+  # and sc-<prefix>-deploy-<env> (deploy SP), infra/README.md "CI identities".
+  SERVICE_CONNECTION_PREFIX: <<FILL_ME>>

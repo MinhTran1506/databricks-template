@@ -1,0 +1,53 @@
+# Deploy the bundles that changes.sh selected for one environment, as that environment's deploy SP
+# (service connection sc-<prefix>-deploy-<env>). A deployment job: the Azure DevOps environment of
+# the same name holds its approvals and checks (ci/README.md "Azure DevOps"). Deployment jobs have
+# no matrix, so one job deploys the list (bundle-deploy-each.sh): a failed bundle does not stop the
+# others, and the job fails at the end.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, test, prod]
+  - name: allowDestructive
+    displayName: Approve deployments that delete or recreate resources
+    type: boolean
+    default: false
+
+jobs:
+  - deployment: deploy
+    displayName: Deploy bundles to ${{ parameters.environment }}
+    # The shared dev run (any branch) never shares agents with test and prod (ci/README.md "Runners").
+    pool:
+      ${{ if eq(parameters.environment, 'dev') }}:
+        name: ${{ variables.DEV_POOL }}
+      ${{ else }}:
+        name: ${{ variables.RELEASE_POOL }}
+    workspace:
+      clean: all # nothing an earlier job left in the workspace (a git hook, a file) carries over
+    environment: ${{ parameters.environment }}
+    timeoutInMinutes: 90
+    variables:
+      # A JSON list of bundle folders (changes.sh output `<environment>`).
+      BUNDLES: $[ stageDependencies.changes.changes.outputs['changes.${{ parameters.environment }}'] ]
+      # The CLI takes its token from the Azure CLI session the task opened.
+      DATABRICKS_AUTH_TYPE: azure-cli
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: none # no pipeline artifacts: each bundle builds from the checkout
+            - template: steps-tools.yml
+              parameters:
+                tools: [uv, databricks] # bundles build the dataplatform wheel with uv
+            # The deploy service connection is scoped to a management group, not a subscription: the
+            # deploy SP holds Databricks rights only, and the task then logs in without selecting a
+            # subscription (ci/README.md). Its own Azure CLI configuration is removed afterwards.
+            - task: AzureCLI@2
+              displayName: Deploy
+              inputs:
+                azureSubscription: sc-${{ variables.SERVICE_CONNECTION_PREFIX }}-deploy-${{ parameters.environment }}
+                scriptType: bash
+                scriptLocation: inlineScript
+                inlineScript: bash ci/scripts/bundle-deploy-each.sh "$ENVIRONMENT" "$BUNDLES"
+              env:
+                ENVIRONMENT: ${{ parameters.environment }}
+                ALLOW_DESTRUCTIVE: ${{ parameters.allowDestructive }}

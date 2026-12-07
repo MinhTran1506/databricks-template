@@ -1,0 +1,50 @@
+# Plan and apply the changed Terraform layers of one environment, layer by layer (tf-apply.sh), as
+# its Terraform SP (service connection sc-<prefix>-tf-<identity>). A deployment job bound to the
+# environment infra-<identity>, whose approval it waits for (test and prod; ci/README.md). Each
+# layer's plan is attached to the run before it is applied.
+parameters:
+  - name: env
+    displayName: Terraform environment (infra/envs/<env>)
+    type: string
+    values: [dev, test, prod, _global]
+  - name: identity
+    displayName: Whose Terraform SP (the environment's; prod for _global, layer 00)
+    type: string
+    values: [dev, test, prod]
+
+jobs:
+  - deployment: apply
+    displayName: Apply ${{ parameters.env }}
+    # The dev identity's jobs never share agents with test and prod (ci/README.md "Runners").
+    pool:
+      ${{ if eq(parameters.identity, 'dev') }}:
+        name: ${{ variables.DEV_POOL }}
+      ${{ else }}:
+        name: ${{ variables.RELEASE_POOL }}
+    workspace:
+      clean: all # nothing an earlier job left in the workspace (a git hook, a file) carries over
+    environment: infra-${{ parameters.identity }}
+    timeoutInMinutes: 120
+    variables:
+      RANGE: $[ stageDependencies.changes.changes.outputs['changes.range'] ]
+      DATABRICKS_AUTH_TYPE: azure-cli
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: none
+            - template: steps-tools.yml
+              parameters:
+                tools: [terraform]
+                fetchDepth: 0
+            - task: AzureCLI@2
+              displayName: Apply ${{ parameters.env }}
+              inputs:
+                azureSubscription: sc-${{ variables.SERVICE_CONNECTION_PREFIX }}-tf-${{ parameters.identity }}
+                scriptType: bash
+                scriptLocation: inlineScript
+                inlineScript: bash ci/scripts/tf-apply.sh "$TF_ENV" "$RANGE"
+              env:
+                TF_ENV: ${{ parameters.env }}
+                SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+                SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)

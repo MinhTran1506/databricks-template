@@ -1,0 +1,87 @@
+# Checks of every pull request and of every commit on main (design 8.4 "PR"): lint, the unit,
+# contract and data-quality tests, the Delta tests, `bundle validate --strict` of every bundle for
+# every target (against the in-process fake workspace) and, when Terraform files changed, the
+# offline Terraform checks. The Azure DevOps counterpart of .github/workflows/ci.yml.
+#
+# Offline only: Microsoft-hosted agents, no service connection, no secrets, so the same checks run
+# safely for pull requests from forks. Azure Repos ignores the `pr` trigger below: add this pipeline
+# as the build validation of main's branch policy (ci/README.md). Every step calls ci/scripts; tool
+# versions come from ci/versions.env.
+trigger:
+  branches:
+    include: [main]
+pr:
+  branches:
+    include: [main]
+
+jobs:
+  # Pull requests: since the merge base with the target branch; main: since the last successful run.
+  - template: ../templates/job-changes.yml
+    parameters:
+      ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+        selection: --base=origin/$(System.PullRequest.TargetBranchName)
+      ${{ else }}:
+        selection: --since-last-success
+
+  - job: lint
+    displayName: Lint
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 20
+    steps:
+      - template: ../templates/steps-tools.yml
+      - bash: bash ci/scripts/lint.sh
+        displayName: Lint
+
+  - job: tests
+    displayName: Unit, contract and data-quality tests
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 30
+    steps:
+      - template: ../templates/steps-tools.yml
+        parameters:
+          java: true # local Spark
+      - bash: bash ci/scripts/test.sh unit
+        displayName: Tests
+
+  - job: delta
+    displayName: Delta tests
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 30
+    steps:
+      - template: ../templates/steps-tools.yml
+        parameters:
+          java: true
+      # REQUIRE_DELTA=1 inside: a missing delta-spark fails instead of skipping.
+      - bash: bash ci/scripts/test.sh delta
+        displayName: Delta tests
+
+  - job: bundles
+    displayName: Bundle validation
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 30
+    steps:
+      - template: ../templates/steps-tools.yml
+        parameters:
+          tools: [uv, databricks]
+      - bash: bash ci/scripts/test.sh bundles
+        displayName: Validate every bundle and target
+
+  - job: terraform_checks
+    displayName: Terraform checks
+    dependsOn: changes
+    condition: and(succeeded(), eq(dependencies.changes.outputs['changes.terraform'], 'true'))
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 30
+    steps:
+      # uv: checkov runs pinned through uvx. tflint --init downloads its rulesets from GitHub
+      # without a token here (rate limited per agent address; ci/README.md).
+      - template: ../templates/steps-tools.yml
+        parameters:
+          tools: [terraform, tflint, uv]
+      - bash: bash ci/scripts/tf-check.sh
+        displayName: fmt, validate, tests, tflint, checkov
