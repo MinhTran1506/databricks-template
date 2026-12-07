@@ -23,10 +23,12 @@ include:
 
 # The pipelines, jobs and configuration live in the repository's src/ folder, shared with other
 # bundles; `.` keeps this bundle's own files (the bundle root is no longer synced by default once
-# paths are listed). In the workspace, src/ appears under ${workspace.file_path}/src.
+# paths are listed). In the workspace, src/ appears under ${workspace.file_path}/src. The Synapse
+# examples are the SQL files of the job reference_sql_examples.
 sync:
   paths:
     - ../../src
+    - ../../migration/synapse/examples
     - .
 
 # The shared library, built with uv on every deploy (development mode gives each build a unique
@@ -67,8 +69,13 @@ variables:
   files_landing:
     description: >-
       Landing folder of the file scenarios: the "files" volume of the reference domain. The seed job
-      writes here; nothing else may.
+      writes here, and the reset job empties it; nothing else may.
     default: ${var.landing_root}/files
+  sql_examples_schema:
+    description: >-
+      Schema of the Synapse migration examples and their sample data (job reference_sql_examples;
+      layer 30 extra schema sql_examples of the reference domain).
+    default: sql_examples
 
 targets:
   # Personal schemas in dev (bundles/README.md "Personal dev schemas"): development mode creates
@@ -96,9 +103,14 @@ targets:
           catalog_name: ${var.catalog}
           name: ${var.product}_ops
           comment: Personal dev schema (bundle-managed, removed by bundle destroy).
+        dev_sql_examples:
+          catalog_name: ${var.catalog}
+          name: ${var.product}_sql_examples
+          comment: Personal dev schema (bundle-managed, removed by bundle destroy).
     variables:
       bronze_files_schema: ${resources.schemas.dev_bronze_files.name}
       bronze_erp_schema: ${resources.schemas.dev_bronze_erp.name}
       silver_schema: ${resources.schemas.dev_silver.name}
       gold_schema: ${resources.schemas.dev_gold.name}
       ops_schema: ${resources.schemas.dev_ops.name}
+      sql_examples_schema: ${resources.schemas.dev_sql_examples.name}

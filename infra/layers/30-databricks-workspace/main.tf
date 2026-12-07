@@ -48,6 +48,8 @@ locals {
       "CREATE_FUNCTION", "CREATE_VOLUME", "EXECUTE", "READ_VOLUME", "WRITE_VOLUME",
     ]
     deploy = ["USE_CATALOG", "USE_SCHEMA", "BROWSE"]
+    # Domains with ci_reads: the integration suite queries the tables as the deploy SP.
+    ci_reads = ["SELECT", "EXECUTE", "READ_VOLUME"]
     engineer = {
       write = [
         "USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "CREATE_SCHEMA", "CREATE_TABLE",
@@ -64,8 +66,11 @@ locals {
     for d, cfg in var.domains : d => {
       catalog_grants = merge(
         {
-          (local.sp.run)        = local.privileges.run
-          (local.sp.deploy)     = local.privileges.deploy
+          (local.sp.run) = local.privileges.run
+          (local.sp.deploy) = distinct(concat(
+            var.deploy_access == "write" ? local.privileges.engineer.write : local.privileges.deploy,
+            cfg.ci_reads ? local.privileges.ci_reads : [],
+          ))
           (cfg.engineers_group) = local.privileges.engineer[var.engineer_access]
         },
         # for-expressions (not cond ? {...} : {}) keep one result type whatever the input.

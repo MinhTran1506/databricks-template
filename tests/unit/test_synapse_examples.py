@@ -1,15 +1,17 @@
 """migration/synapse/examples: each T-SQL pattern and its Databricks SQL, run on the local session.
 
 Every example is a pair: `synapse.sql` (what the dedicated SQL pool runs today) and `databricks.sql`
-(the converted script, ready for a SQL file task). The temporary views below play the Synapse
-tables; the expected rows are what the T-SQL returns for them, worked out with the T-SQL rules
-that differ from Databricks: DATEDIFF counts boundaries crossed, LEN ignores trailing spaces, `+`
-propagates NULL while CONCAT does not, comparisons are case-insensitive (the default collation),
-`/` on integers truncates, TOP WITH TIES keeps ties, STRING_SPLIT keeps empty parts.
+(the converted script, ready for a SQL file task). The sample tables come from
+`examples/sample_data.sql`, loaded here as temporary views: the same rows the workspace job
+`reference_sql_examples` loads before it runs the examples. The expected rows are what the T-SQL
+returns for them, worked out with the T-SQL rules that differ from Databricks: DATEDIFF counts
+boundaries crossed, LEN ignores trailing spaces, `+` propagates NULL while CONCAT does not,
+comparisons are case-insensitive (the default collation), `/` on integers truncates, TOP WITH TIES
+keeps ties, STRING_SPLIT keeps empty parts.
 
 Examples that need Databricks (Delta DML, CLUSTER BY AUTO, GET DIAGNOSTICS, RESIGNAL) are listed
-in WORKSPACE: their query runs here where they have one, the whole file runs in the workspace
-integration suite (Phase 6), and the contract test parses every file in both dialects.
+in WORKSPACE: their query runs here where they have one, and the whole file runs in the workspace
+(the job, then tests/integration/test_sql_examples.py). The contract test parses every file.
 """
 
 from __future__ import annotations
@@ -27,55 +29,46 @@ LOCAL = {"02_scalar_functions", "03_top_apply_string_agg", "06_dynamic_sql", "07
 WORKSPACE = {"01_ctas_distribution", "04_upsert_merge", "05_stored_procedure", "08_identity_keys"}
 
 D = dt.date
-OUTLETS = [
-    (1, "Corner Shop  ", "North", "Leeds", D(2025, 1, 31), None),  # trailing spaces, opened at a month end
-    (2, "Metro Market", "South", None, D(2024, 12, 15), None),  # no city
-    (3, "Kiosk 7", None, None, D(2025, 6, 1), D(2026, 2, 28)),  # no orders
-]
-ORDERS = [
-    (101, 1, 10, D(2025, 2, 1), 120, Decimal("360.00"), "Online", " 7", "SPRING,promo10"),
-    (102, 1, 20, D(2026, 1, 15), 24, Decimal("96.00"), "store", "x", None),
-    (103, 2, 10, D(2026, 1, 15), 6, Decimal("18.00"), "online", "12", "A,,B"),
-    (104, 2, 30, D(2026, 1, 16), 12, Decimal("100.00"), "Store", "", ""),  # blank code: TRY_CONVERT gives 0
-    (105, 4, 20, D(2026, 1, 16), 1, Decimal("4.00"), "store", "3", "PROMO"),  # outlet 4 is not in outlets
-    (106, 2, 10, D(2026, 1, 15), 4, Decimal("12.00"), "online ", "12", None),  # same day and product; padded
-]
-PRODUCTS = [
-    (10, "cola 330ml", "Fizz", "Soft drinks"),  # lower case: sorts first only case-insensitively
-    (20, "Crisps Salted", "Crunch", "Snacks"),
-    (30, "Water 1l", "Aqua", "Water"),
-    (40, "Juice 1l", "Fizz", "Soft drinks"),  # never ordered
-]
-INVOICES = [(1, 1, D(2026, 1, 15), Decimal("96.00")), (2, 2, D(2026, 1, 16), Decimal("118.00"))]
-LOAD_CHECKS = [
-    ("orders", "order_date", "channel <> 'test'", True),
-    ("invoices", "invoice_date", "amount > 100", True),  # invoice 1 (96.00) does not count
-    ("products", "valid_from", "", False),  # inactive: products has no valid_from, a query would fail
-]
+SAMPLE_DATA = EXAMPLES / "sample_data.sql"
+SAMPLE_TABLES = {
+    "outlets": "outlet_id INT, outlet_name STRING, region STRING, city STRING, opened_on DATE, closed_on DATE",
+    "orders": (
+        "order_id BIGINT, outlet_id INT, product_id INT, order_date DATE, qty INT, "
+        "amount DECIMAL(18,2), channel STRING, channel_code STRING, promo_codes STRING"
+    ),
+    "products": "product_id INT, product_name STRING, brand STRING, category STRING",
+    "invoices": "invoice_id INT, outlet_id INT, invoice_date DATE, amount DECIMAL(18,2)",
+    "load_checks": "table_name STRING, date_column STRING, row_filter STRING, is_active BOOLEAN",
+    "outlets_extract": "outlet_id INT, outlet_name STRING, region STRING, city STRING",
+    "dim_outlet": "outlet_id INT, outlet_name STRING, region STRING, city STRING, updated_at TIMESTAMP",
+}
 
 
 @pytest.fixture(scope="module")
 def synapse(spark):
-    """The sample tables as temporary views, under the names the Databricks scripts use."""
-    tables = {
-        "outlets": (
-            OUTLETS,
-            "outlet_id INT, outlet_name STRING, region STRING, city STRING, opened_on DATE, closed_on DATE",
-        ),
-        "orders": (
-            ORDERS,
-            (
-                "order_id BIGINT, outlet_id INT, product_id INT, order_date DATE, qty INT, "
-                "amount DECIMAL(18,2), channel STRING, channel_code STRING, promo_codes STRING"
-            ),
-        ),
-        "products": (PRODUCTS, "product_id INT, product_name STRING, brand STRING, category STRING"),
-        "invoices": (INVOICES, "invoice_id INT, outlet_id INT, invoice_date DATE, amount DECIMAL(18,2)"),
-        "load_checks": (LOAD_CHECKS, "table_name STRING, date_column STRING, row_filter STRING, is_active BOOLEAN"),
-    }
-    for name, (rows, schema) in tables.items():
-        spark.createDataFrame(rows, schema).createOrReplaceTempView(name)
+    """The sample tables of sample_data.sql as temporary views, under the names the scripts use."""
+    run(spark, SAMPLE_DATA.read_text(encoding="utf-8"), {"catalog": "unused", "schema": "default"})
     return spark
+
+
+def test_sample_data_has_the_synapse_column_types(synapse):
+    """The casts give each table the types of its Synapse table, which the expected rows rely on."""
+    for name, schema in SAMPLE_TABLES.items():
+        assert synapse.table(name).schema.simpleString() == synapse.createDataFrame([], schema).schema.simpleString()
+
+
+def test_sample_data_runs_as_a_sql_file_task():
+    """Parameters catalog and schema only, and the examples' own outputs are reset."""
+    text = SAMPLE_DATA.read_text(encoding="utf-8")
+    assert [s.splitlines()[-1] for s in statements(text)[:2]] == [
+        "USE CATALOG IDENTIFIER(:catalog)",
+        "USE SCHEMA IDENTIFIER(:schema)",
+    ]
+    # The last line of each statement: a statement carries the comments above it.
+    assert [s.splitlines()[-1] for s in statements(text)[-2:]] == [
+        "DROP TABLE IF EXISTS load_log",
+        "DROP TABLE IF EXISTS dim_product",
+    ]
 
 
 def _text(example: str) -> str:

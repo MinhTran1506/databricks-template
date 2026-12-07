@@ -1,0 +1,81 @@
+# Reset of the reference domain before an integration run (ci/scripts/test.sh integration reset):
+#   reset -> seed batch 1 -> full refresh of every pipeline, in the order reference_e2e runs them
+# The integration checks expect exact counts after batch 1 and batch 2, so nothing of an earlier run
+# may remain. The reset task (src/jobs/reset_reference.py) empties what no pipeline owns: the landing
+# files, the s05 MERGE job's checkpoint and its target, and the s09 backfill table and log. A full
+# refresh then empties and reloads every pipeline table. The seed comes first because Auto Loader
+# cannot infer a schema from an empty folder: the full refreshes load batch 1, and the next
+# reference_e2e run (seed_batches=1) adds the jobs' tables.
+#
+# Run it in test, where CI owns the domain. In dev the landing volume is shared by every developer
+# (bundles/_shared/variables.yml landing_root): a reset there empties it for all of them. It holds
+# only seed files, the pipelines keep what they ingested, and the reset writes batch 1 back at once.
+resources:
+  jobs:
+    reference_reset:
+      name: ${var.product}_reset
+      description: Empties the reference domain, reseeds batch 1 and fully refreshes every pipeline.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      timeout_seconds: 7200
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: ${var.serverless_environment_version}
+            dependencies:
+              - ../../../src/dataplatform/dist/*.whl
+      performance_target: ${var.performance_target}
+      budget_policy_id: ${var.budget_policy_id}
+      email_notifications:
+        on_failure: ${var.notification_emails}
+      notification_settings:
+        no_alert_for_canceled_runs: true
+      tasks:
+        - task_key: reset
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../src/jobs/reset_reference.py
+            parameters:
+              - --catalog=${var.catalog}
+              # The seed's landing folder, and the folder of the s05 MERGE job's checkpoint and schema.
+              - >-
+                --folders=${var.files_landing},/Volumes/${var.catalog}/${var.ops_schema}/${var.product}_checkpoints/s05_merge
+              - >-
+                --tables=${var.silver_schema}.s05_customers_merged,${var.gold_schema}.s09_sales_by_outlet_day,${var.ops_schema}.backfill_log
+
+        - task_key: seed
+          depends_on: [{ task_key: reset }]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../src/jobs/seed_reference_data.py
+            parameters:
+              - --landing-root=${var.files_landing}
+              - --batches=1
+
+        - task_key: s01_files
+          depends_on: [{ task_key: seed }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s01_files.id}
+            full_refresh: true
+        - task_key: s05_cdc
+          depends_on: [{ task_key: seed }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s05_cdc.id}
+            full_refresh: true
+        - task_key: s08_metadata
+          depends_on: [{ task_key: seed }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s08_metadata.id}
+            full_refresh: true
+        # s06 streams from the s01 tables: refreshed after them, it reads the reloaded rows only.
+        - task_key: s06_silver
+          depends_on: [{ task_key: s01_files }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s06_silver.id}
+            full_refresh: true
+        - task_key: s07_gold
+          depends_on: [{ task_key: s05_cdc }, { task_key: s06_silver }]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reference_s07_gold.id}
+            full_refresh: true

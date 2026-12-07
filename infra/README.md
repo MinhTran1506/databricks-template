@@ -134,7 +134,10 @@ terraform -chdir=infra/layers/00-bootstrap init -migrate-state -backend-config=.
   1. apply layer 00 with `federated_credentials = {}`;
   2. per environment create the service connections `sc-<prefix>-tf-<env>` and `sc-<prefix>-deploy-<env>`
      (Azure Resource Manager → App registration or Managed identity (manual) → Workload identity
-     federation) with the app's client ID, and **Keep as draft**;
+     federation) with the app's client ID, and **Keep as draft**. Scope: `tf` connections the
+     environment's subscription (the Terraform SP's roles are there); `deploy` connections a
+     management group (for example the tenant root group), because the deploy SP has no Azure role
+     and `AzureCLI@2` selects a subscription only when the connection names one;
   3. copy each connection's *Issuer* and *Subject identifier* into `ci.azure_devops.federated_credentials`
      (`"<env>/terraform"`, `"<env>/deploy"`) and apply again;
   4. finish and verify the service connections.
@@ -205,6 +208,7 @@ terraform -chdir=infra/layers/30-databricks-workspace output bundle_settings
 |---|---|---|
 | add a domain / source system | `domains` map | 30 |
 | give a group access to a catalog | `domains.<d>.extra_catalog_grants` (or `analysts_group`) | 30 |
+| let the integration suite (deploy SP) read a dev/test catalog | `domains.<d>.ci_reads = true` (refused in prod) | 30 |
 | add a federated source (SQL Server, Synapse…) | `connections` + secret in Key Vault | 30 |
 | rotate a connection password | update Key Vault, then bump `secret_version` | 30 |
 | add a SQL warehouse | `sql_warehouses` | 30 |

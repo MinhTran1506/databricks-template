@@ -72,6 +72,14 @@ def test_run_skips_use_catalog_and_binds_parameters(spark):
             "SELECT raise_error(error_arguments['errorMessage']);",
         ),
         ("SELECT 'CREATE VIEW' AS s", "SELECT 'CREATE VIEW' AS s"),  # strings stay as they are
+        # Sample tables (CTAS): temporary views, with or without CLUSTER BY AUTO.
+        ("CREATE OR REPLACE TABLE t\nCLUSTER BY AUTO\nAS\nSELECT 1", "CREATE OR REPLACE TEMPORARY VIEW t AS\nSELECT 1"),
+        ("create or replace table t as select 1", "CREATE OR REPLACE TEMPORARY VIEW t AS select 1"),
+        # A table with more clauses (COMMENT) is the example's own output: left for the workspace.
+        (
+            "CREATE OR REPLACE TABLE f\nCLUSTER BY AUTO\nCOMMENT 'x'\nAS\nSELECT 1",
+            "CREATE OR REPLACE TABLE f\nCLUSTER BY AUTO\nCOMMENT 'x'\nAS\nSELECT 1",
+        ),
     ],
 )
 def test_for_local_spark_rewrites_what_local_spark_lacks(databricks, local):

@@ -9,6 +9,9 @@ groups = {
 
 # dev: engineers build and test directly; test/prod: read only, the run SP writes.
 engineer_access = "write"
+# The manual CD run deploys development-mode bundles to shared dev as the deploy SP (they run as the
+# deployer and create their schemas). test/prod keep the default "names".
+deploy_access = "write"
 
 # One catalog per domain: dev_<domain>. "platform" is mandatory.
 domains = {
@@ -37,6 +40,13 @@ domains = {
     sources         = ["files", "erp", "api", "events"]
     engineers_group = "grp-dbx-data-engineers"
     tags            = { data_classification = "internal" }
+    # The integration suite reads what the CI runs wrote, as the deploy SP (sample data only).
+    ci_reads = true
+    # The converted Synapse examples and their sample data (job reference_sql_examples). The run
+    # service principal writes it through its catalog grants; engineers read it.
+    extra_schemas = {
+      sql_examples = { comment = "Synapse migration examples on sample data (integration tests)." }
+    }
   }
 }
 

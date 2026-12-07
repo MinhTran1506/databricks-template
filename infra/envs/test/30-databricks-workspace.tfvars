@@ -37,6 +37,13 @@ domains = {
     sources         = ["files", "erp", "api", "events"]
     engineers_group = "grp-dbx-data-engineers"
     tags            = { data_classification = "internal" }
+    # The integration suite reads what the CI runs wrote, as the deploy SP (sample data only).
+    ci_reads = true
+    # The converted Synapse examples and their sample data (job reference_sql_examples). The run
+    # service principal writes it through its catalog grants; engineers read it.
+    extra_schemas = {
+      sql_examples = { comment = "Synapse migration examples on sample data (integration tests)." }
+    }
   }
 }
 

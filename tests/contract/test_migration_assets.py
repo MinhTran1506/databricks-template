@@ -1,8 +1,9 @@
 """The migration toolkit's assets stay consistent with what reads them.
 
 - SQL parses in its dialect: the T-SQL files (`synapse.sql`, `inventory.sql`) with sqlfluff's `tsql`
-  (the repository-wide lint skips them, .sqlfluffignore), every `databricks.sql` with the
-  repository's configuration (dialect `databricks`, placeholder templater for `:catalog`).
+  (the repository-wide lint skips them, .sqlfluffignore), every `databricks.sql` and the examples'
+  `sample_data.sql` with the repository's configuration (dialect `databricks`, placeholder templater
+  for `:catalog`).
 - The inventory templates are header-only CSVs whose columns are documented, and `inventory.sql`
   returns exactly the columns of `synapse_objects.csv`, so its result pastes into the template.
 - The Lakebridge templates use only fields of the Lakebridge v0.16 configuration classes
@@ -36,7 +37,8 @@ WAVES = sorted((MIGRATION / "reconciliation" / "config" / "waves").glob("*.yml")
 WAVE_SCHEMA = REPO_ROOT / "src" / "config" / "schemas" / "reconciliation_wave.schema.json"
 
 TSQL_FILES = [*sorted(SYNAPSE.glob("examples/*/synapse.sql")), SYNAPSE / "scripts" / "inventory.sql"]
-DATABRICKS_FILES = sorted(SYNAPSE.glob("examples/*/databricks.sql"))
+# The converted examples and the sample data the job reference_sql_examples loads before them.
+DATABRICKS_FILES = [*sorted(SYNAPSE.glob("examples/*/databricks.sql")), SYNAPSE / "examples" / "sample_data.sql"]
 TEMPLATES = sorted(INVENTORY.glob("*.csv"))
 MARKDOWN = sorted([*MIGRATION.rglob("*.md"), *(REPO_ROOT / "docs" / "migration").glob("*.md")])
 

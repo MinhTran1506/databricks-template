@@ -376,6 +376,33 @@ def test_write_results_replaces_the_rows_of_the_same_run(job, spark):
     assert spark.table("_reconciliation_increment").count() == len(rows)
 
 
+@pytest.mark.delta
+def test_write_results_on_delta_replaces_only_the_retried_run(job, delta_spark, tmp_path):
+    """The MERGE itself: a retried run replaces its rows (also a check it no longer runs); others stay."""
+    table = "reconciliation_results_retry"
+    columns = ", ".join(f"{name} {kind}" for name, kind, _ in job._RESULT_DDL)  # the job's DDL minus CLUSTER BY
+    delta_spark.sql(f"CREATE TABLE {table} ({columns}) USING delta LOCATION '{tmp_path.as_posix()}'")
+
+    def result(run_id, check, passed=True, wave="wave_01_sales"):
+        values = {"run_id": run_id, "wave": wave, "table_name": "order_lines", "source": SOURCE, "target": TARGET}
+        values |= {"check_name": check, "passed": passed, "matched": 3, "only_in_source": 0, "only_in_target": 0}
+        return values | {"mismatched": 0 if passed else 1, "sample": "[]", "checked_at": CHECKED_AT}
+
+    job.write_results(delta_spark, [result("r0", "counts")], table, "r0", "wave_01_sales")
+    failed_attempt = [result("r1", "counts", passed=False), result("r1", "rows", passed=False)]
+    job.write_results(delta_spark, failed_attempt, table, "r1", "wave_01_sales")
+    job.write_results(delta_spark, [result("r1", "counts", wave="wave_02_finance")], table, "r1", "wave_02_finance")
+    # The retry of r1 for wave 1: counts pass now, so `rows` does not run and its old row must go.
+    job.write_results(delta_spark, [result("r1", "counts")], table, "r1", "wave_01_sales")
+
+    rows = {(r.run_id, r.wave, r.check_name, r.passed) for r in delta_spark.table(table).collect()}
+    assert rows == {
+        ("r0", "wave_01_sales", "counts", True),
+        ("r1", "wave_01_sales", "counts", True),
+        ("r1", "wave_02_finance", "counts", True),
+    }
+
+
 def _argv(wave_file=WAVE_FILE):
     return [
         "--catalog=dev_platform",
