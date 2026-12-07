@@ -53,7 +53,7 @@ The bundle lands in `bundles/<domain>/<product_name>`, the depth its `../../_sha
 ├── tests/                       unit tests of <product>_lib on local Spark
 ├── pyproject.toml               `uv run --group dev pytest`
 ├── README.md
-├── CODEOWNERS.snippet, ci-paths.snippet   lines to add to the repository files
+├── CODEOWNERS.snippet, ci-paths.snippet   lines to add to .github/CODEOWNERS and ci/bundle-paths.yml
 ```
 
 | Pattern | Bronze | Silver | Gold |

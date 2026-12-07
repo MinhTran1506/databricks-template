@@ -32,7 +32,8 @@ pipeline files only declare tables. In dev every table goes to your personal sch
 - Variables that `bundles/_shared/variables.yml` gives a default (for example `timezone`,
   `performance_target`) are changed under `targets.<target>.variables`, not under the top-level
   `variables:` of this file (an included default wins there; see `bundles/README.md`).
-- Add `CODEOWNERS.snippet` to `.github/CODEOWNERS` and `ci-paths.snippet` to the CI path filters,
+- Add `CODEOWNERS.snippet` to `.github/CODEOWNERS` and `ci-paths.snippet` under `bundles:` in
+  `ci/bundle-paths.yml` (the CI and CD bundle registry),
   then delete both snippet files.
 
 ## Develop

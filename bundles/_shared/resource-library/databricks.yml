@@ -56,7 +56,8 @@ targets:
   # Personal schemas: in dev, every developer writes to their own copies of the schemas instead of
   # the shared ones. Declared under targets.dev.resources, they exist only in dev, are created by the
   # first `bundle deploy` (development mode names them dev_<user>_<product>_<layer>; the product
-  # keeps bundles of one domain apart) and removed by `bundle destroy`. The schema variables point at them, so resources never hard-code the prefix.
+  # keeps bundles of one domain apart) and removed by `bundle destroy`. The schema variables point at
+  # them, so resources never hard-code the prefix.
   # Engineers have CREATE_SCHEMA on dev catalogs (layer 30 engineer_access = "write").
   dev:
     resources:

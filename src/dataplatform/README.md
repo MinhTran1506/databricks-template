@@ -95,4 +95,5 @@ uv run ruff check . && uv run ruff format --check .
   that a function sends to Spark through `tests/recording_session.py`.
 - A change here reaches every product on its next deploy. Keep functions backwards compatible, or
   change every caller in the same pull request (`grep -rn "from dataplatform" src bundles templates`).
-  Products generated with a library pattern run CI for `src/dataplatform/**` (their `ci-paths.snippet`).
+  Products generated with a library pattern run CI for `src/dataplatform/**` (their entry in
+  `ci/bundle-paths.yml`, pasted from `ci-paths.snippet`).

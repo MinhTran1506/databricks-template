@@ -4,6 +4,7 @@
 #   uv run pytest                # unit, contract and data-quality tests (bundle tests need the CLI)
 #   uv run ruff check . && uv run ruff format --check .
 #   uv run sqlfluff lint
+#   bash ci/scripts/lint.sh / bash ci/scripts/test.sh unit   # what CI runs (ci/README.md)
 [tool.uv.workspace]
 members = ["src/dataplatform"]
 
@@ -12,22 +13,38 @@ dataplatform = { workspace = true }
 
 [dependency-groups]
 dev = [
+    { include-group = "ci" },
     "dataplatform",
     "pytest>=8",
     # Local Spark for tests (Java 17 or 21). The connect extra runs tests through Spark Connect, like
     # serverless compute, and avoids starting Python workers for local data (slow on Windows).
     "pyspark[connect]>=4.0,<5",
     "pandas<3", # PySpark 4.x does not yet support pandas 3 (it warns)
-    "pyyaml>=6",
     "jsonschema>=4.23",
     "ruff>=0.8",
     "sqlfluff>=3.4",
+    # Linters of the CI files (ci/scripts/lint.sh, pre-commit): the PyPI wheels bundle the binaries.
+    "yamllint>=1.38",
+    "actionlint-py>=1.7.12",
+    "shellcheck-py>=0.11",
+    # Integration tests (tests/integration): SQL through the Statement Execution API.
+    "databricks-sdk>=0.172,<1",
+    # Developer tooling: hooks and the justfile's runner.
+    "pre-commit>=4.7",
+    "rust-just>=1.59",
+]
+# What the change-detection job needs (`uv run --frozen --only-group ci`): reading
+# ci/bundle-paths.yml. Kept small so that job does not install Spark.
+ci = [
+    "pyyaml>=6",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit", "tests/contract", "tests/data_quality", "tests/bundles"]
 markers = [
     "delta: needs delta-spark (skipped when it is not installed)",
+    # tests/integration is not in testpaths: ci/scripts/test.sh integration runs it after the jobs.
+    "integration: checks a deployed workspace (skipped without INTEGRATION_TARGET)",
 ]
 addopts = "-p no:cacheprovider"
 
@@ -47,4 +64,15 @@ extend-select = ["I", "UP", "B", "PLW", "RUF"]
 
 [tool.ruff.lint.isort]
 # pytest puts each test folder on sys.path: these modules are the suite's own.
-known-first-party = ["dataplatform", "bundle_support", "fake_workspace", "test_bundles", "fake_dp", "recording_session", "sql_script"]
+known-first-party = [
+    "dataplatform",
+    "bundle_references",
+    "bundle_support",
+    "fake_workspace",
+    "test_bundles",
+    "fake_dp",
+    "recording_session",
+    "skips",
+    "sql_script",
+    "warehouse",
+]

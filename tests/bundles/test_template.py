@@ -22,6 +22,7 @@ import jsonschema
 import pytest
 import yaml
 
+from bundle_references import outside_references
 from bundle_support import REPO_ROOT, TARGETS, cli_env, personal_schema_violations, personal_schemas, plan, validate
 from test_bundles import conformance
 
@@ -130,6 +131,22 @@ def test_generated_bundle_validates_and_conforms(cli, generated, name, target):
     assert any("dbt_task" in task for task in tasks) == (combo.get("include_dbt", BASE["include_dbt"]) == "yes")
     classic = [job for job in resources["jobs"].values() if job.get("job_clusters")]
     assert bool(classic) == (combo["ingestion_pattern"] == "jdbc")
+
+
+@pytest.mark.parametrize("name", COMBINATIONS)
+def test_ci_snippet_registers_what_the_product_uses(generated, repo, script_module, tmp_path, name):
+    """ci-paths.snippet, pasted under `bundles:` in ci/bundle-paths.yml, triggers CI for every path the product uses."""
+    changed_bundles = script_module("ci/scripts/changed_bundles.py")
+    snippet = (generated[name] / "ci-paths.snippet").read_text(encoding="utf-8")
+    registry_file = tmp_path / "bundle-paths.yml"
+    registry_file.write_text("bundles:\n" + snippet, encoding="utf-8")
+    registry = changed_bundles.load_registry(registry_file)
+    folder = generated[name].relative_to(repo).as_posix()
+    assert list(registry) == [folder]
+    assert registry[folder].deploy == ("test", "prod")
+    used = {f"{folder}/x", "bundles/_shared/targets.yml", *outside_references(repo, folder)}
+    uncovered = sorted(p for p in used if not any(changed_bundles.glob_match(g, p) for g in registry[folder].paths))
+    assert not uncovered, f"{name}: ci-paths.snippet misses {uncovered}"
 
 
 def _wheels(config: dict) -> list[str]:

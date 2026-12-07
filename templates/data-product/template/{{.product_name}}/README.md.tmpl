@@ -94,7 +94,8 @@ pipeline files only declare tables. In dev every table goes to your personal sch
   with `continuous` off (those targets pause triggers): start it with
   `databricks pipelines start-update <gateway id>` before testing ingestion, and stop it afterwards.
 {{- end}}
-- Add `CODEOWNERS.snippet` to `.github/CODEOWNERS` and `ci-paths.snippet` to the CI path filters,
+- Add `CODEOWNERS.snippet` to `.github/CODEOWNERS` and `ci-paths.snippet` under `bundles:` in
+  `ci/bundle-paths.yml` (the CI and CD bundle registry),
   then delete both snippet files.
 
 ## Develop

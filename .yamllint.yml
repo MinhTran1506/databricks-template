@@ -1,0 +1,40 @@
+# yamllint configuration (ci/scripts/lint.sh, pre-commit): the repository's YAML style.
+# Bundle, workflow, pipeline and configuration files are checked; generated and vendored files are not.
+extends: default
+
+ignore: |
+  .venv/
+  .cache/
+  **/.databricks/
+  **/node_modules/
+  src/dbt/target/
+  src/dbt/dbt_packages/
+  # Template sources contain Go template actions ({{ ... }}), not YAML; the template test validates
+  # what they generate.
+  templates/data-product/template/
+
+rules:
+  # The repository wraps at 120 characters (ruff, sqlfluff); long URLs and SQL in YAML may run over.
+  line-length:
+    max: 120
+    allow-non-breakable-words: true
+    allow-non-breakable-inline-mappings: true
+  # Files start with a comment, not `---`; one document per file.
+  document-start: disable
+  # GitHub Actions and Azure Pipelines use `on:` / `trigger:` keys; only values must be true/false.
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  # One space before an inline comment, as in the bundle files (`- src/** # synced: ...`).
+  comments:
+    min-spaces-from-content: 1
+  # Long lists and mappings in flow style are fine on one line ([test, prod]); no padding inside.
+  braces:
+    max-spaces-inside: 1
+  brackets:
+    max-spaces-inside: 0
+  # Sequences under a key may or may not be indented, but consistently within a file.
+  indentation:
+    spaces: 2
+    indent-sequences: consistent
+  comments-indentation: disable

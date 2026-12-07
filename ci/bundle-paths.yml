@@ -1,0 +1,67 @@
+# Bundle registry of the CI and CD pipelines (ci/scripts/changed_bundles.py).
+#
+# One entry per bundle folder (a folder with databricks.yml under bundles/ or migration/):
+#   paths        files that trigger the bundle: its own folder, the shared includes, and everything it
+#                syncs or builds outside its folder (tests/contract/test_ci.py checks the coverage)
+#   deploy       environments CD deploys it to after a merge to main: test, prod (dev is personal:
+#                `databricks bundle deploy -t dev` by each engineer, or the manual CD run for shared dev)
+#   integration  true when the integration suite (tests/integration) tests it after the test deploy
+#
+# A new data product: paste its ci-paths.snippet here under its folder, with `deploy: [test, prod]`.
+# A bundle that is removed from this file is no longer deployed; its deployed resources stay until
+# someone runs `databricks bundle destroy` for each target.
+
+# Changes here redeploy every bundle: the CLI version, the deploy scripts and the conformance rules
+# change how every bundle is validated and deployed.
+global_paths:
+  - ci/versions.env
+  - ci/bundle-paths.yml
+  - ci/scripts/bundle-*.sh
+  - ci/scripts/lib.sh
+  - ci/scripts/check_bundle_conformance.py
+
+bundles:
+  # Copy-ready resource snippets: validated for every target, never deployed.
+  bundles/_shared/resource-library:
+    paths:
+      - bundles/_shared/**
+    deploy: []
+
+  bundles/platform-observability:
+    paths:
+      - bundles/platform-observability/**
+      - bundles/_shared/**
+      - src/dataplatform/** # the wheel it builds and installs
+      - src/jobs/** # synced: the DQ collector script
+    deploy: [test, prod]
+
+  # The reference scenarios and the integration suite; Terraform creates their catalogs in dev and
+  # test only.
+  bundles/reference:
+    paths:
+      - bundles/reference/**
+      - bundles/_shared/**
+      - src/** # synced: pipelines, jobs, configuration, the library
+      - migration/synapse/examples/** # synced: the SQL files of reference_sql_examples
+    deploy: [test]
+    integration: true
+
+  bundles/reference-sources:
+    paths:
+      - bundles/reference-sources/**
+      - bundles/_shared/**
+      - src/**
+    deploy: [test]
+
+  bundles/sales/orders:
+    paths:
+      - bundles/sales/orders/**
+      - bundles/_shared/**
+    deploy: [test, prod]
+
+  migration/reconciliation:
+    paths:
+      - migration/reconciliation/**
+      - bundles/_shared/**
+      - src/dataplatform/**
+    deploy: [test, prod]
