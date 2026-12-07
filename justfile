@@ -24,6 +24,14 @@ setup:
 lint:
     bash ci/scripts/lint.sh
 
+# Build the documentation site as CI does: broken links or anchors and pages missing from the nav fail.
+docs:
+    bash ci/scripts/docs.sh
+
+# Preview the documentation site with live reload on http://127.0.0.1:8000.
+docs-serve:
+    bash ci/scripts/docs.sh --serve
+
 # Run the unit, contract and data-quality tests (local Spark, Java 17 or 21); extra args go to pytest.
 test *args:
     bash ci/scripts/test.sh unit {{ args }}

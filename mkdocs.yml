@@ -1,0 +1,218 @@
+# The documentation site: MkDocs with Material for MkDocs (pyproject.toml group `docs`).
+#
+#   bash ci/scripts/docs.sh          # mkdocs build --strict, as CI builds it (.github/workflows/docs.yml)
+#   uv run just docs-serve           # preview with live reload on http://127.0.0.1:8000
+#
+# Sources: docs/ (design specs and plans in docs/superpowers/ are not part of the site) and the
+# READMEs next to the code, rendered as pages by docs/hooks/repository.py (extra.repository.pages):
+# one copy of each text, written where its code lives. Pages link to repository files with
+# repository-relative paths; the hook turns them into site links, Git host links or code.
+site_name: Lakehouse platform
+site_description: >-
+  Azure Databricks lakehouse template: infrastructure, bundles, pipelines, migration from ADF and
+  Synapse, CI/CD and the standards that hold them together.
+docs_dir: docs
+site_dir: site
+exclude_docs: |
+  superpowers/
+  hooks/
+hooks:
+  - docs/hooks/repository.py
+
+theme:
+  name: material
+  # System fonts: no request to Google Fonts from readers' browsers (an internal site stays internal).
+  font: false
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # Heading anchors as the Git host makes them ("use-when--avoid-when"), so a link with an anchor
+      # works in the repository and on the site.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      # ```mermaid blocks render as diagrams, on the site and on GitHub. Material loads Mermaid in the
+      # reader's browser from its CDN (unpkg.com).
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+# MkDocs reports omitted pages, anchors and unrecognized links at `info` by default, which
+# --strict ignores: every check at `warn` makes it fail the build (tests/contract/test_docs.py).
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+extra:
+  repository:
+    # Links to repository files that are not pages: a URL with {path} (the repository path), e.g.
+    #   GitHub:        https://github.com/<org>/<repo>/blob/main/{path}
+    #   Azure Repos:   https://dev.azure.com/<org>/<project>/_git/<repo>?path=/{path}&version=GBmain
+    # Empty: such links show the path as code (the site needs no repository access).
+    file_url: ""
+    # Site path: repository path. Each README is a page of the site, rendered from its file; every
+    # README of the repository is listed (tests/contract/test_docs.py), except the root README.md,
+    # whose quickstart docs/index.md repeats.
+    pages:
+      patterns/s01-files.md: src/pipelines/s01_files_autoloader/README.md
+      patterns/s02-relational.md: src/pipelines/s02_relational/README.md
+      patterns/s03-saas-api.md: src/pipelines/s03_saas_api/README.md
+      patterns/s04-streaming.md: src/pipelines/s04_streaming/README.md
+      patterns/s05-cdc-scd.md: src/pipelines/s05_cdc_scd/README.md
+      patterns/s06-silver.md: src/pipelines/s06_silver/README.md
+      patterns/s07-gold.md: src/pipelines/s07_gold/README.md
+      patterns/s08-metadata-driven.md: src/pipelines/s08_metadata_driven/README.md
+      migration/toolkit/overview.md: migration/README.md
+      migration/toolkit/inventory.md: migration/inventory/README.md
+      migration/toolkit/wave-plan.md: migration/inventory/wave-plan.md
+      migration/toolkit/adf.md: migration/adf/README.md
+      migration/toolkit/synapse.md: migration/synapse/README.md
+      migration/toolkit/lakebridge.md: migration/lakebridge/README.md
+      migration/toolkit/reconciliation.md: migration/reconciliation/README.md
+      migration/toolkit/cutover-checklist.md: migration/cutover/checklist.md
+      migration/toolkit/runbook-template.md: migration/cutover/runbook-template.md
+      repository/infra.md: infra/README.md
+      repository/bundles.md: bundles/README.md
+      repository/resource-library.md: bundles/_shared/resource-library/README.md
+      repository/data-product-template.md: templates/data-product/README.md
+      repository/sales-orders.md: bundles/sales/orders/README.md
+      repository/platform-observability.md: bundles/platform-observability/README.md
+      repository/dataplatform.md: src/dataplatform/README.md
+      repository/ci.md: ci/README.md
+
+nav:
+  - Home: index.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Environments: architecture/environments.md
+      - Networking: architecture/networking.md
+      - Unity Catalog: architecture/unity-catalog.md
+      - Medallion layers: architecture/medallion.md
+      - CI/CD: architecture/cicd.md
+  - Decisions:
+      - decisions/index.md
+      - Pipeline, job or dbt: decisions/orchestration.md
+      - Dataset types: decisions/dataset-types.md
+      - Ingestion: decisions/ingestion.md
+      - Change data and SCD: decisions/change-data.md
+      - Compute: decisions/compute.md
+      - Triggers: decisions/triggers.md
+      - Table layout: decisions/table-layout.md
+      - Terraform or bundles: decisions/terraform-vs-bundles.md
+      - Metadata-driven or per source: decisions/metadata-driven.md
+      - Catalogs and schemas: decisions/catalog-strategy.md
+  - How-to:
+      - how-to/index.md
+      - Add a source: how-to/add-source.md
+      - Add a table: how-to/add-table.md
+      - Add an environment: how-to/add-environment.md
+      - Add a domain or team: how-to/add-domain.md
+      - Onboard users and groups: how-to/onboard-users.md
+      - Run a backfill: how-to/run-backfill.md
+      - Migrate an ADF pipeline: how-to/migrate-adf-pipeline.md
+      - Migrate a Synapse stored procedure: how-to/migrate-synapse-procedure.md
+      - Adopt an existing job: how-to/adopt-existing-job.md
+  - Patterns:
+      - patterns/index.md
+      - S1 Files: patterns/s01-files.md
+      - S2 Relational sources: patterns/s02-relational.md
+      - S3 SaaS and APIs: patterns/s03-saas-api.md
+      - S4 Streaming: patterns/s04-streaming.md
+      - S5 CDC and SCD: patterns/s05-cdc-scd.md
+      - S6 Silver: patterns/s06-silver.md
+      - S7 Gold: patterns/s07-gold.md
+      - S8 Metadata-driven: patterns/s08-metadata-driven.md
+      - S9 Backfill and reprocessing: patterns/s09-backfill.md
+      - S10 Shared library: patterns/s10-shared-library.md
+  - Migration:
+      - migration/index.md
+      - ADF to Databricks: migration/adf-mapping.md
+      - Synapse to Databricks: migration/synapse-mapping.md
+      - Phased approach: migration/phased-approach.md
+      - Reconciliation: migration/reconciliation.md
+      - Toolkit:
+          - Overview: migration/toolkit/overview.md
+          - Inventory: migration/toolkit/inventory.md
+          - Wave plan: migration/toolkit/wave-plan.md
+          - ADF examples: migration/toolkit/adf.md
+          - Synapse examples: migration/toolkit/synapse.md
+          - Lakebridge: migration/toolkit/lakebridge.md
+          - Reconciliation bundle: migration/toolkit/reconciliation.md
+          - Cutover checklist: migration/toolkit/cutover-checklist.md
+          - Runbook template: migration/toolkit/runbook-template.md
+  - Governance:
+      - governance/index.md
+      - Naming: governance/naming.md
+      - Access model: governance/access-model.md
+      - Tagging and classification: governance/tagging-classification.md
+      - Lineage: governance/lineage.md
+  - Operations:
+      - operations/index.md
+      - Observability: operations/observability.md
+      - Cost controls: operations/cost-controls.md
+      - Runbooks: operations/runbooks.md
+  - Standards:
+      - standards/index.md
+      - Coding: standards/coding.md
+      - Data quality: standards/data-quality.md
+      - Documentation: standards/documentation.md
+      - Pull requests: standards/pull-requests.md
+      - Production readiness: standards/production-readiness.md
+  - Repository:
+      - Infrastructure: repository/infra.md
+      - Bundles: repository/bundles.md
+      - Resource library: repository/resource-library.md
+      - Data product template: repository/data-product-template.md
+      - Example product (sales/orders): repository/sales-orders.md
+      - Platform observability: repository/platform-observability.md
+      - Shared library: repository/dataplatform.md
+      - CI/CD: repository/ci.md
+  - Reference:
+      - Configuration: reference/configuration.md
+      - Feature status: reference/feature-status.md
+      - Glossary: reference/glossary.md
+      - Security exceptions: reference/security-exceptions.md
+      - Troubleshooting: troubleshooting.md
+      - FAQ: faq.md

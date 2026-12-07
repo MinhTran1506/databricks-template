@@ -1,0 +1,32 @@
+# https://editorconfig.org: the same whitespace in every editor. The linters (ruff, sqlfluff,
+# yamllint, terraform fmt) are the authority; this file keeps editors from fighting them.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.py]
+indent_size = 4
+
+[*.sql]
+indent_size = 4
+
+[*.{sh,bash}]
+indent_size = 2
+
+# Terraform formats with two spaces; the justfile with four.
+[justfile]
+indent_size = 4
+
+[*.md]
+indent_size = 4
+# Two trailing spaces are never meant as a line break in this repository's pages.
+trim_trailing_whitespace = true
+
+[*.ps1]
+end_of_line = crlf

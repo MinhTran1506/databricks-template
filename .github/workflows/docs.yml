@@ -1,0 +1,70 @@
+# The documentation site (mkdocs.yml, docs/): `mkdocs build --strict` on every pull request and
+# every commit on main, so a broken link or anchor, or a page left out of the nav, fails the check.
+#
+# Publishing to GitHub Pages is optional: set the repository variable DOCS_PUBLISH to `true` and
+# Settings > Pages > Source to "GitHub Actions" (ci/README.md "Documentation site"). A Pages site of
+# a private repository is visible to everyone with read access only on GitHub Enterprise Cloud
+# (private Pages); elsewhere it is public, so leave DOCS_PUBLISH unset for internal documentation.
+#
+# The build is offline (GitHub-hosted runner, no cloud identity, read-only token) and safe for pull
+# requests from forks. Only the publish job holds the Pages token (pages: write, id-token: write
+# for the deployment), on main, in GitHub's github-pages environment, on a hosted runner.
+name: docs
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: # publish main again without a commit
+
+permissions:
+  contents: read
+
+# A new push to a pull request supersedes its running build.
+concurrency:
+  group: docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ci/scripts/export-versions.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          require-checksums: "true" # refuse a uv without a checksum bundled in setup-uv
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: bash ci/scripts/docs.sh
+        env:
+          SITE_DIR: ${{ runner.temp }}/site
+      - if: >-
+          github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCS_PUBLISH == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+  publish:
+    needs: build
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCS_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One Pages deployment at a time, never cancelled half-way.
+    concurrency:
+      group: docs-pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

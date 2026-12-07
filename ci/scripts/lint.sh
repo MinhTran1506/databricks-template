@@ -33,6 +33,9 @@ done < <(git ls-files --cached --others --exclude-standard -- '*.sh')
 check "shellcheck" run uv run --frozen shellcheck "${scripts[@]}"
 # Offline: a tool version changed in ci/versions.env needs its checksums in ci/tool-checksums.txt.
 check "tool checksums" run bash ci/scripts/install-tools.sh --check-checksums
+# docs/reference/configuration.md is generated from the files that define the settings: a changed
+# variable, schema or version needs `config_reference.py --write` in the same change.
+check "configuration reference" run uv run --frozen python ci/scripts/config_reference.py --check
 
 # One CI option may have been deleted (ci/README.md "Choose one option"): check what is there.
 if [[ -d .github/workflows ]]; then

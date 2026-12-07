@@ -14,6 +14,7 @@ dataplatform = { workspace = true }
 [dependency-groups]
 dev = [
     { include-group = "ci" },
+    { include-group = "docs" },
     "dataplatform",
     "pytest>=8",
     # Local Spark for tests (Java 17 or 21). The connect extra runs tests through Spark Connect, like
@@ -37,6 +38,16 @@ dev = [
 # ci/bundle-paths.yml. Kept small so that job does not install Spark.
 ci = [
     "pyyaml>=6",
+]
+# The documentation site (`uv run --frozen --only-group docs`, ci/scripts/docs.sh): mkdocs.yml.
+# MkDocs 2 drops plugins, hooks and YAML configuration and Material does not support it, so both
+# stay on their current major version. Material is in maintenance mode (fixes until 2027-05-05);
+# its successor Zensical reads mkdocs.yml (docs/reference/feature-status.md).
+docs = [
+    "mkdocs>=1.6.1,<2",
+    "mkdocs-material>=9.8,<10",
+    # Used by name in mkdocs.yml (superfences, slugify), not only through Material.
+    "pymdown-extensions>=13.1.2,<14",
 ]
 
 [tool.pytest.ini_options]

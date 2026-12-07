@@ -33,6 +33,18 @@ jobs:
       - bash: bash ci/scripts/lint.sh
         displayName: Lint
 
+  # The documentation site (mkdocs.yml): broken links or anchors and pages missing from the nav fail.
+  # Publishing is not automated here (ci/README.md "Documentation site").
+  - job: docs
+    displayName: Documentation site
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 10
+    steps:
+      - template: ../templates/steps-tools.yml
+      - bash: bash ci/scripts/docs.sh
+        displayName: mkdocs build --strict
+
   - job: tests
     displayName: Unit, contract and data-quality tests
     pool:
