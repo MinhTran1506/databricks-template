@@ -425,3 +425,41 @@ def test_every_security_exception_is_explained_once():
     assert skips, "infra/ has inline Checkov skips"
     assert skips - rows == set(), "explain these skips on docs/reference/security-exceptions.md"
     assert rows - skips == set(), "these rows name no skip in infra/: remove them"
+
+
+# --- book ----------------------------------------------------------------------------------------
+
+# The chapters of the book (docs/book/), in reading order. A chapter is added here when it is written.
+BOOK = [
+    "00-introduction",
+    "01-big-picture",
+    "02-repository-tour",
+    "03-foundations",
+    "04-infrastructure",
+    "05-python-and-uv",
+    "06-bundles",
+    "07-shared-library",
+    "08-ingestion",
+    "09-transformation",
+    "10-quality-backfill-reconciliation",
+    "11-migration",
+    "12-governance-security",
+    "13-cicd-testing",
+    "14-operations",
+    "15-walkthroughs",
+    "16-appendices",
+]
+
+
+def test_the_book_index_links_every_chapter_in_order():
+    index = page_text("book/index.md")
+    positions = [index.find(f"]({chapter}.md)") for chapter in BOOK]
+    assert -1 not in positions, "docs/book/index.md links every chapter"
+    assert positions == sorted(positions), "in reading order"
+
+
+@pytest.mark.parametrize("chapter", BOOK)
+def test_book_chapters_open_with_goals_and_close_with_takeaways(chapter):
+    headings = re.findall(r"^## (.+)$", page_text(f"book/{chapter}.md"), re.MULTILINE)
+    assert headings[0] == "What you'll learn", chapter
+    assert headings[-1] == "Key takeaways", chapter
