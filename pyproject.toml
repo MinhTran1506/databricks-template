@@ -19,17 +19,17 @@ dev = [
     "pytest>=8",
     # Local Spark for tests (Java 17 or 21). The connect extra runs tests through Spark Connect, like
     # serverless compute, and avoids starting Python workers for local data (slow on Windows).
-    "pyspark[connect]>=4.0,<5",
-    "pandas<3", # PySpark 4.x does not yet support pandas 3 (it warns)
+    "pyspark[connect]>=4.3.0,<5",
+    "pandas<4", # PySpark 4.x does not yet support pandas 3 (it warns)
     "jsonschema>=4.23",
-    "ruff>=0.8",
+    "ruff>=0.17.7",
     "sqlfluff>=3.4",
     # Linters of the CI files (ci/scripts/lint.sh, pre-commit): the PyPI wheels bundle the binaries.
     "yamllint>=1.38",
     "actionlint-py>=1.7.12",
     "shellcheck-py>=0.11",
     # Integration tests (tests/integration): SQL through the Statement Execution API.
-    "databricks-sdk>=0.172,<1",
+    "databricks-sdk>=0.175.0,<1",
     # Developer tooling: hooks and the justfile's runner.
     "pre-commit>=4.7",
     "rust-just>=1.59",
