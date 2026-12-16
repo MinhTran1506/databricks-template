@@ -124,6 +124,27 @@ extra:
 
 nav:
   - Home: index.md
+  # The book reads the repository from top to bottom; tests/contract/test_docs.py BOOK lists its
+  # chapters in order.
+  - Book:
+      - book/index.md
+      - Introduction: book/00-introduction.md
+      - 1. The big picture: book/01-big-picture.md
+      - 2. A tour of the repository: book/02-repository-tour.md
+      - 3. Foundations primer: book/03-foundations.md
+      - 4. Infrastructure with Terraform: book/04-infrastructure.md
+      - 5. The Python project and uv: book/05-python-and-uv.md
+      - 6. Declarative Automation Bundles: book/06-bundles.md
+      - 7. The shared library: book/07-shared-library.md
+      - 8. Ingestion patterns: book/08-ingestion.md
+      - 9. Transformation: book/09-transformation.md
+      - 10. Data quality, backfill and reconciliation: book/10-quality-backfill-reconciliation.md
+      - 11. Migrating from ADF and Synapse: book/11-migration.md
+      - 12. Governance and security: book/12-governance-security.md
+      - 13. CI/CD and testing: book/13-cicd-testing.md
+      - 14. Operations: book/14-operations.md
+      - 15. Hands-on walkthroughs: book/15-walkthroughs.md
+      - Appendices: book/16-appendices.md
   - Architecture:
       - Overview: architecture/overview.md
       - Environments: architecture/environments.md
