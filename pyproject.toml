@@ -22,14 +22,14 @@ dev = [
     "pyspark[connect]>=4.3.0,<5",
     "pandas<4", # PySpark 4.x does not yet support pandas 3 (it warns)
     "jsonschema>=4.23",
-    "ruff>=0.17.7",
-    "sqlfluff>=3.4",
+    "ruff>=0.17.8",
+    "sqlfluff>=4.6.1",
     # Linters of the CI files (ci/scripts/lint.sh, pre-commit): the PyPI wheels bundle the binaries.
     "yamllint>=1.38",
     "actionlint-py>=1.7.12",
-    "shellcheck-py>=0.11",
+    "shellcheck-py>=0.12.0.1",
     # Integration tests (tests/integration): SQL through the Statement Execution API.
-    "databricks-sdk>=0.175.0,<1",
+    "databricks-sdk>=0.178.0,<1",
     # Developer tooling: hooks and the justfile's runner.
     "pre-commit>=4.7",
     "rust-just>=1.59",
@@ -37,7 +37,7 @@ dev = [
 # What the change-detection job needs (`uv run --frozen --only-group ci`): reading
 # ci/bundle-paths.yml. Kept small so that job does not install Spark.
 ci = [
-    "pyyaml>=6",
+    "pyyaml>=6.0.5",
 ]
 # The documentation site (`uv run --frozen --only-group docs`, ci/scripts/docs.sh): mkdocs.yml.
 # MkDocs 2 drops plugins, hooks and YAML configuration and Material does not support it, so both
@@ -45,9 +45,9 @@ ci = [
 # its successor Zensical reads mkdocs.yml (docs/reference/feature-status.md).
 docs = [
     "mkdocs>=1.6.1,<2",
-    "mkdocs-material>=9.8,<10",
+    "mkdocs-material>=9.8.3,<10",
     # Used by name in mkdocs.yml (superfences, slugify), not only through Material.
-    "pymdown-extensions>=13.1.2,<14",
+    "pymdown-extensions>=14.0,<15",
 ]
 
 [tool.pytest.ini_options]
