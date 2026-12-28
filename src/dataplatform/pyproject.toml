@@ -10,7 +10,7 @@ requires-python = ">=3.12" # serverless environment 6 runs Python 3.12
 # PySpark is provided by the Databricks runtime and is NOT a dependency (installing it on
 # serverless would shadow Databricks Connect). Keep this list short: every entry is installed on
 # every pipeline and job that uses the wheel.
-dependencies = ["pyyaml>=6"]
+dependencies = ["pyyaml>=6.0.5"]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]
